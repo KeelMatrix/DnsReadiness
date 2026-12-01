@@ -21,7 +21,14 @@ public class OperationTests
                 f.Advance(TimeSpan.FromSeconds(1));
             return null;
         };
-        Assert.Equal(DnsReadinessOutcome.TimedOut, (await f.Run()).Outcome);
+        var evidence = await f.Run();
+        Assert.Equal(DnsReadinessOutcome.TimedOut, evidence.Outcome);
+        if (stage == "authority")
+        {
+            var endpoint = Assert.Single(Assert.Single(evidence.Nameservers).Endpoints);
+            Assert.Equal(DnsAuthorityStatus.Unreachable, endpoint.Status);
+            Assert.NotNull(endpoint.ObservedAtUtc);
+        }
         Assert.Equal(0, f.Eligible);
     }
 

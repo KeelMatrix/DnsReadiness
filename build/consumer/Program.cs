@@ -27,9 +27,14 @@ internal static class Program
         }
 
         var asset = typeof(DnsReadinessChecker).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()!.FrameworkName;
-        if (args.Length != 1 || asset != args[0]) throw new InvalidOperationException($"Unexpected asset: {asset}");
+        var assembly = typeof(DnsReadinessChecker).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
+        if (args.Length != 2 || asset != args[0] || version != "0.1.0+" + args[1] ||
+            assembly.GetName().Version!.ToString() != "0.1.0.0")
+            throw new InvalidOperationException($"Unexpected library: {asset} {version}");
         using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var registration = timeout.Token.Register(peer.Close);
         var checker = new DnsReadinessChecker(new DnsReadinessOptions((IPEndPoint)peer.Client.LocalEndPoint!));
         var run = checker.WaitAsync("_acme-challenge.example.test.", new string('a', 43), timeout.Token);
         var incoming = await peer.ReceiveAsync();

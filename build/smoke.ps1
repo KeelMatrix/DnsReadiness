@@ -5,6 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $env:KEELMATRIX_NO_TELEMETRY = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $feedPath = (Resolve-Path $Feed).Path
+$commit = (git -C "$PSScriptRoot/.." rev-parse HEAD).Trim()
 New-Item -ItemType Directory -Path $Work -ErrorAction Stop | Out-Null
 $workPath = (Resolve-Path $Work).Path
 $cacheBefore = $env:NUGET_PACKAGES
@@ -43,7 +44,7 @@ try {
         foreach ($major in 10,11) {
             $json = @{runtimeOptions=@{tfm="net$major.0";framework=@{name='Microsoft.NETCore.App';version="$major.0.0"}}}
             $json | ConvertTo-Json -Depth 4 | Set-Content "$out/host.runtimeconfig.json"
-            dotnet exec --runtimeconfig "$out/host.runtimeconfig.json" "$out/Consumer.dll" $asset
+            dotnet exec --runtimeconfig "$out/host.runtimeconfig.json" "$out/Consumer.dll" $asset $commit
         }
     }
 } finally { $env:NUGET_PACKAGES = $cacheBefore }

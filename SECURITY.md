@@ -6,7 +6,7 @@ Send a private report to keelmatrix@gmail.com or use the repository's private vu
 
 ## Supported Versions
 
-Security fixes are prioritized for the latest released line. Version 0.1.0 is in development.
+Security fixes are prioritized for the latest released line.
 
 ## DNS trust and destinations
 

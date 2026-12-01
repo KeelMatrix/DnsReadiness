@@ -46,6 +46,7 @@ internal sealed partial class Operation
                 {
                     CheckTime();
                     var view = new View(owner);
+                    if (queries == 0) SetView(view);
                     // Keep the last useful evidence while a new discovery is in flight.
                     if (await Discover(view).ConfigureAwait(false))
                     {
@@ -148,6 +149,7 @@ internal sealed partial class Operation
         query.CancelAfter(duration);
         var expires = clock.Now + duration;
         var transport = DnsTransport.Udp;
+        bool attempted = false;
         try
         {
             while (true)
@@ -156,6 +158,7 @@ internal sealed partial class Operation
                 TimeSpan left = expires - clock.Now;
                 if (left <= TimeSpan.Zero) throw new TimeoutException();
                 query.Token.ThrowIfCancellationRequested();
+                attempted = true;
                 var reply = await wire.SendAsync(endpoint, name, type, recursive, transport,
                     Math.Max(1, (int)Math.Ceiling(left.TotalMilliseconds)), query.Token).ConfigureAwait(false);
                 CheckTime();
@@ -166,8 +169,18 @@ internal sealed partial class Operation
                 transport = DnsTransport.Tcp;
             }
         }
+        catch (EndOfStreamException)
+        {
+            CheckTime();
+            return new Exchange(null, transport, DnsAuthorityStatus.InvalidResponse);
+        }
         catch (Exception e) when (e is SocketException or IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
         {
+            caller.ThrowIfCancellationRequested();
+            // A deadline can interrupt the final route. Retain the attempted
+            // endpoint even though its reply cannot count toward readiness.
+            if (attempted && !recursive && terminal == null && (Remaining <= TimeSpan.Zero || lifetime.IsCancellationRequested))
+                return new Exchange(null, transport, DnsAuthorityStatus.Unreachable);
             CheckTime();
             return new Exchange(null, transport, DnsAuthorityStatus.Unreachable);
         }

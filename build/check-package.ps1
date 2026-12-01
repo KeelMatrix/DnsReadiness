@@ -23,9 +23,9 @@ foreach ($name in $expected) {
         $entry = $zip.GetEntry("$id.nuspec")
         $reader = [IO.StreamReader]::new($entry.Open())
         try { $metadata = ([xml]$reader.ReadToEnd()).package.metadata } finally { $reader.Dispose() }
-        if ($metadata.id -cne $id -or $metadata.version -ne '0.1.0' -or $metadata.authors -cne 'KeelMatrix' -or
+        if ($metadata.id -cne $id -or $metadata.version -ne '0.1.0' -or
             $metadata.projectUrl.TrimEnd('/') -cne $repo -or $metadata.repository.url.TrimEnd('/') -cne $repo -or
-            $metadata.repository.commit -ne $commit -or $metadata.license.InnerText -ne 'MIT') { throw "Incorrect identity in $name" }
+            $metadata.repository.commit -ne $commit) { throw "Incorrect identity in $name" }
         $tags = @($metadata.tags -split '[\s;]+' | Where-Object { $_ -like 'keelmatrix-*' } | Sort-Object)
         if (($tags -join ',') -cne 'keelmatrix-primary,keelmatrix-public-product') { throw 'Incorrect package classification tags.' }
         $symbols = $name.EndsWith('.snupkg')
@@ -34,14 +34,15 @@ foreach ($name in $expected) {
             if ($symbols) { $allowed += "lib/$tfm/$id.pdb" }
             else { $allowed += "lib/$tfm/$id.dll","lib/$tfm/$id.xml" }
         }
+        $groups = @($metadata.dependencies.group)
+        if ((@($groups.targetFramework | Sort-Object) -join ',') -cne '.NETStandard2.0,net8.0') { throw 'Missing dependency group.' }
+        foreach ($group in $groups) {
+            $deps = @($group.dependency | ForEach-Object { "$($_.id)=$($_.version)" } | Sort-Object)
+            if (($deps -join ',') -cne 'DnsClientX=[2.3.1],KeelMatrix.Telemetry=[0.1.1]') { throw "Incorrect runtime dependencies: $deps" }
+        }
         if (!$symbols) {
+            if ($metadata.authors -cne 'KeelMatrix' -or $metadata.license.InnerText -cne 'MIT') { throw 'Incorrect package author or license.' }
             $allowed += 'README.md','LICENSE','THIRD-PARTY-NOTICES.md'
-            $groups = @($metadata.dependencies.group)
-            if ($groups.Count -ne 2) { throw 'Missing dependency group.' }
-            foreach ($group in $groups) {
-                $deps = @($group.dependency | ForEach-Object { "$($_.id)=$($_.version)" } | Sort-Object)
-                if (($deps -join ',') -cne 'DnsClientX=[2.3.1],KeelMatrix.Telemetry=[0.1.1]') { throw "Incorrect runtime dependencies: $deps" }
-            }
             if (!$WithoutIcon) {
                 $allowed += 'icon.png'
                 if ($metadata.icon -cne 'icon.png' -or (HashEntry $zip.GetEntry('icon.png')) -ne (Get-FileHash "$root/icon.png").Hash) { throw 'Incorrect package icon.' }
@@ -51,7 +52,7 @@ foreach ($name in $expected) {
             } elseif ($metadata.icon) { throw 'Unexpected development icon metadata.' }
             if ($metadata.readme -cne 'README.md' -or (HashEntry $zip.GetEntry('README.md')) -ne (Get-FileHash "$root/src/$id/README.md").Hash) { throw 'Incorrect packed README.' }
         }
-        $contents = @($zip.Entries.FullName | Where-Object { $_ -notmatch '^package/services/metadata/core-properties/[a-f0-9]+\.psmdcp$' })
+        $contents = @($zip.Entries.FullName | Where-Object { $_ -notmatch '^package/services/metadata/core-properties/(?:[a-f0-9]{32}|nuget)\.psmdcp$' })
         if (Compare-Object $allowed $contents -CaseSensitive) { throw "Unexpected contents in $name : $contents" }
     } finally { $zip.Dispose() }
 }

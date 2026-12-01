@@ -17,6 +17,7 @@ public class ObservationTests
     [InlineData("refused", DnsAuthorityStatus.Refused)]
     [InlineData("servfail", DnsAuthorityStatus.ServerFailure)]
     [InlineData("truncated", DnsAuthorityStatus.InvalidResponse)]
+    [InlineData("shortFrame", DnsAuthorityStatus.InvalidResponse)]
     public async Task FirstRespondingRouteDecidesNameserver(string variant, DnsAuthorityStatus expected)
     {
         var f = new Fixture
@@ -28,6 +29,7 @@ public class ObservationTests
                 var good = Fixture.Txt(q.Name, Fixture.Value);
                 return variant switch
                 {
+                    "shortFrame" => throw new EndOfStreamException(),
                     "split" => Fixture.Answers(Fixture.Txt(q.Name, Fixture.Value[..20], "", Fixture.Value[20..])),
                     "different" => Fixture.Answers(Fixture.Txt(q.Name, Fixture.Value.ToLowerInvariant())),
                     "separate" => Fixture.Answers(Fixture.Txt(q.Name, Fixture.Value[..20]), Fixture.Txt(q.Name, Fixture.Value[20..])),

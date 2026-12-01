@@ -1,18 +1,15 @@
-using KeelMatrix.Telemetry;
-
 namespace KeelMatrix.DnsReadiness;
 
 /// <summary>Waits for authoritative DNS-01 TXT observations through one explicitly trusted discovery resolver.</summary>
 public sealed class DnsReadinessChecker
 {
-    private static readonly Lazy<Client> Telemetry = new(() => new Client("dnsreadiness", typeof(DnsReadinessChecker)));
     private readonly Settings settings;
     private readonly IDnsWire wire;
     private readonly IClock clock;
     private readonly Action eligible;
 
     /// <summary>Validates and snapshots options without performing DNS I/O.</summary>
-    public DnsReadinessChecker(DnsReadinessOptions options) : this(options, new DnsWire(), new Clock(), TrackReady) { }
+    public DnsReadinessChecker(DnsReadinessOptions options) : this(options, new DnsWire(), new Clock(), ReadyTelemetry.Shared.Track) { }
 
     internal DnsReadinessChecker(DnsReadinessOptions options, IDnsWire wire, IClock clock, Action eligible)
     {
@@ -35,10 +32,4 @@ public sealed class DnsReadinessChecker
         return new Operation(settings, wire, clock, owner, expectedValue, cancellationToken).RunAsync(eligible);
     }
 
-    private static void TrackReady()
-    {
-        var client = Telemetry.Value;
-        client.TrackActivation();
-        client.TrackHeartbeat();
-    }
 }

@@ -2,11 +2,13 @@
 
 Check whether expected DNS-01 TXT values are visible at every discovered authoritative nameserver, with bounded waiting and per-server evidence.
 
-## When to submit a challenge
-
-Use the checker between publishing your TXT record and asking your ACME client to validate. **EveryDiscoveredNameserver** means each nameserver in one discovery view returned the expected bytes in an authoritative response. A second discovery must confirm the same CNAME path, zone, nameservers and addresses. The observations span a time interval. Your certificate authority can see a different delegation or cached value. Keep your application's existing challenge failure handling.
+## Install
 
 Install version 0.1.0 using `dotnet add package KeelMatrix.DnsReadiness --version 0.1.0`.
+
+## Quick start
+
+Use the checker between publishing your TXT record and asking your ACME client to validate. **EveryDiscoveredNameserver** means each nameserver in one discovery view returned the expected bytes in an authoritative response. A second discovery must confirm the same CNAME path, zone, nameservers and addresses. The observations span a time interval. Your certificate authority can see a different delegation or cached value. Keep your application's existing challenge failure handling.
 
 ```csharp
 using System.Net;
@@ -37,7 +39,7 @@ The host selects a trusted recursive DNS endpoint and supplies the already-compu
 
 ## Inputs and discovery
 
-Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. The supported characters are ASCII letters, digits, hyphens and underscores. Nameserver names exclude underscores. Supply internationalized names as validated ASCII A-labels. Use exactly 43 base64url characters for the expected value, with case preserved. Invalid arguments raise an argument exception before DNS I/O.
+Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. The supported characters are ASCII letters, digits, hyphens and underscores. Nameserver names exclude underscores. Supply internationalized names as validated ASCII A-labels. On Windows, the DNS transport can reject labels beginning or ending with a hyphen during query construction. Such names cannot produce a Ready result with this transport. Use exactly 43 base64url characters for the expected value, with case preserved. Invalid arguments raise an argument exception before DNS I/O.
 
 Discovery queries the configured endpoint for exact-owner IN CNAME records, then walks upward for an exact-owner SOA answer. It reads the zone's NS set and queries both A and AAAA for each member. Address hints from the Additional section are ignored. A missing family response, unavailable nameserver or temporary bootstrap failure can prevent readiness. The chosen bootstrap defines the view. DNSSEC authentication, parent-delegation verification, every anycast site and global cache convergence are outside the coverage.
 

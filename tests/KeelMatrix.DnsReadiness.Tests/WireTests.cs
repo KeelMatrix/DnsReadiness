@@ -10,6 +10,8 @@ namespace KeelMatrix.DnsReadiness.Tests;
 
 public class WireTests
 {
+    private readonly Xunit.Abstractions.ITestOutputHelper output;
+    public WireTests(Xunit.Abstractions.ITestOutputHelper output) => this.output = output;
     private static readonly DnsWire Wire = new();
 
     [Fact]
@@ -55,6 +57,55 @@ public class WireTests
         }
         await socket.SendAsync(packet, request.RemoteEndPoint, guard.Token);
         await Assert.ThrowsAsync<DnsClientException>(() => query);
+    }
+
+    [Fact]
+    public async Task TruncatedUdpUsesTcpAtSameBootstrapAndCorrelatesTheReply()
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var endpoint = (IPEndPoint)udp.Client.LocalEndPoint!;
+        using var tcp = new TcpListener(endpoint);
+        tcp.Start();
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var checker = new DnsReadinessChecker(new DnsReadinessOptions(endpoint));
+        var run = checker.WaitAsync(Fixture.Owner, Fixture.Value, guard.Token);
+        var first = await udp.ReceiveAsync(guard.Token);
+        var truncated = first.Buffer.ToArray();
+        truncated[2] |= 0x82;
+        await udp.SendAsync(truncated, first.RemoteEndPoint, guard.Token);
+        using var peer = await tcp.AcceptTcpClientAsync(guard.Token);
+        var stream = peer.GetStream();
+        var second = await ReadFrame(stream, guard.Token);
+        Assert.Equal(first.Buffer[2..], second[2..]);
+        var packet = Response(second, new byte[] { 0xc0, 12 }, 5);
+        await stream.WriteAsync(new byte[] { 0, (byte)packet.Length }.Concat(packet).ToArray(), guard.Token);
+        var evidence = await run;
+        Assert.Equal(DnsReadinessReason.CnameCycle, evidence.Reason);
+        Assert.Equal(1, evidence.LogicalQueries);
+        await AssertClosed(stream, guard.Token);
+    }
+
+    [Fact]
+    public async Task AuthoritySectionSoaIsNotAnExactZoneAnswer()
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var checker = new DnsReadinessChecker(new DnsReadinessOptions((IPEndPoint)udp.Client.LocalEndPoint!));
+        var run = checker.WaitAsync(Fixture.Owner, Fixture.Value, guard.Token);
+        var cname = await udp.ReceiveAsync(guard.Token);
+        cname.Buffer[2] |= 0x80;
+        await udp.SendAsync(cname.Buffer, cname.RemoteEndPoint, guard.Token);
+        var soa = await udp.ReceiveAsync(guard.Token);
+        byte[] negative = Response(soa.Buffer, new byte[22], 6);
+        negative[7] = 0;
+        negative[9] = 1;
+        negative[soa.Buffer.Length + 1] = (byte)(12 + "_acme-challenge".Length + 1);
+        await udp.SendAsync(negative, soa.RemoteEndPoint, guard.Token);
+        var parent = await udp.ReceiveAsync(guard.Token);
+        Assert.Equal(6, BinaryPrimitives.ReadUInt16BigEndian(parent.Buffer.AsSpan(parent.Buffer.Length - 4)));
+        Assert.Equal("example", Encoding.ASCII.GetString(parent.Buffer, 13, parent.Buffer[12]));
+        guard.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
     }
 
     [Theory]
@@ -111,8 +162,17 @@ public class WireTests
         using var output = new MemoryStream();
         output.Write(new byte[] { 255, 255 }); output.Write(packet);
         for (int i = 0; i < 2; i++) { output.Write(new byte[] { 0, (byte)second.Length }); output.Write(second); }
-        await stream.WriteAsync(output.ToArray(), guard.Token);
+        var frames = output.ToArray();
+        using var trace = Environment.GetEnvironmentVariable("DNSREADINESS_ALLOCATION_TRACE") == "1" ? new AllocationTrace() : null;
+        long before = GC.GetTotalAllocatedBytes(true);
+        await stream.WriteAsync(frames, guard.Token);
         var reply = await run;
+        this.output.WriteLine($"Managed process allocation during the 65535-byte response: {GC.GetTotalAllocatedBytes(true) - before:N0} bytes");
+        if (trace != null)
+        {
+            await Task.Delay(150, guard.Token);
+            this.output.WriteLine("Sampled managed allocations: " + trace.Summary);
+        }
         Assert.Single(reply.Answers);
         Assert.DoesNotContain(reply.Answers, a => a.Type == DnsRecordType.TXT);
         await AssertClosed(stream, guard.Token);
@@ -121,6 +181,41 @@ public class WireTests
     {
         try { Assert.Equal(0, await stream.ReadAsync(new byte[1], token)); }
         catch (IOException ex) when (ex.InnerException is SocketException se && se.SocketErrorCode == SocketError.ConnectionReset) { }
+    }
+
+    [Fact]
+    public async Task CallerCanCancelAPendingTcpConnect()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start(1);
+        var endpoint = (IPEndPoint)listener.LocalEndpoint;
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var held = new List<TcpClient>();
+        try
+        {
+            // Hold this fixture's accept queue while observing one pending connect.
+            bool pending = false;
+            for (int i = 0; i < 8 && !pending; i++)
+            {
+                var peer = new TcpClient(AddressFamily.InterNetwork);
+                held.Add(peer);
+                using var probe = CancellationTokenSource.CreateLinkedTokenSource(guard.Token);
+                probe.CancelAfter(150);
+                try { await peer.ConnectAsync(endpoint, probe.Token); }
+                catch (OperationCanceledException) when (!guard.IsCancellationRequested) { pending = true; }
+            }
+            Assert.True(pending, "The local listener did not provide a stalled connection.");
+            using var caller = new CancellationTokenSource();
+            var checker = new DnsReadinessChecker(new DnsReadinessOptions(endpoint), new DirectTcp(), new Clock(), () => { });
+            var wait = checker.WaitAsync(Fixture.Owner, Fixture.Value, caller.Token);
+            await Task.Delay(50, guard.Token);
+            Assert.False(wait.IsCompleted);
+            var elapsed = Stopwatch.StartNew();
+            caller.Cancel();
+            Assert.Equal(caller.Token, (await Assert.ThrowsAnyAsync<OperationCanceledException>(() => wait)).CancellationToken);
+            Assert.True(elapsed.ElapsedMilliseconds < 500);
+        }
+        finally { foreach (var peer in held) peer.Dispose(); }
     }
 
     private sealed class DirectTcp : IDnsWire
