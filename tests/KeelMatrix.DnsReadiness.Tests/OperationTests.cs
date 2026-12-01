@@ -47,6 +47,74 @@ public class OperationTests
         Assert.Equal(count == 512 ? 1 : 0, f.Requests.Count(q => q.Transport == DnsTransport.Tcp));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task CompletionChecksTimeAndCallerAfterSnapshot(bool cancel, bool expire)
+    {
+        using var caller = new CancellationTokenSource();
+        var f = new Fixture();
+        int discovery = 0;
+        f.Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME) discovery++;
+            if (discovery == 2 && q.Type == DnsRecordType.AAAA) f.OnUtcRead = () =>
+            {
+                f.OnUtcRead = null;
+                f.Advance(TimeSpan.FromMilliseconds(expire ? 1000 : 20));
+                if (cancel) caller.Cancel();
+            };
+            return null;
+        };
+        var run = f.Checker().WaitAsync(Fixture.Owner, Fixture.Value, caller.Token);
+        if (cancel)
+            Assert.Equal(caller.Token, (await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run)).CancellationToken);
+        else
+        {
+            var result = await run;
+            Assert.Equal(expire ? DnsReadinessOutcome.TimedOut : DnsReadinessOutcome.Ready, result.Outcome);
+            Assert.Equal(TimeSpan.FromMilliseconds(expire ? 1000 : 20), result.Elapsed);
+            Assert.Equal(result.Elapsed, result.CompletedAtUtc - result.StartedAtUtc);
+        }
+        await f.AssertSignals(cancel || expire ? 0 : 1);
+    }
+
+    [Theory]
+    [InlineData(false, 512)]
+    [InlineData(false, 513)]
+    [InlineData(true, 512)]
+    [InlineData(true, 513)]
+    public async Task EndpointEvidenceSurvivesRecordLimit(bool tcp, int count)
+    {
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.A)
+                return Fixture.Answers(Fixture.Address(q.Name, "9.9.9.1"), Fixture.Address(q.Name, "9.9.9.2"));
+            if (q.Recursive) return null;
+            if (tcp && q.Transport == DnsTransport.Udp) return new Reply { Truncated = true };
+            var reply = Fixture.Default(q);
+            reply.Count = count;
+            return reply;
+        }
+        };
+        var result = await f.Run();
+        var ns = Assert.Single(result.Nameservers);
+        var first = ns.Endpoints[0];
+        Assert.Equal(count == 513 ? DnsReadinessReason.RecordLimit : DnsReadinessReason.None, result.Reason);
+        Assert.Equal(count == 513 ? DnsAuthorityStatus.InvalidResponse : DnsAuthorityStatus.Matched, first.Status);
+        Assert.Equal(first.Status, ns.Status);
+        Assert.Equal(tcp ? DnsTransport.Tcp : DnsTransport.Udp, first.Transport);
+        Assert.NotNull(first.ObservedAtUtc);
+        Assert.Equal(0, first.DnsResponseCode);
+        Assert.Null(ns.Endpoints[1].ObservedAtUtc);
+        Assert.Equal(DnsAuthorityStatus.NotAttempted, ns.Endpoints[1].Status);
+        Assert.Equal(tcp ? 2 : 1, f.Requests.Count(q => !q.Recursive));
+    }
+
     [Fact]
     public async Task AllDiscoveryAndWireSendsConsumeTheirBudgets()
     {
@@ -103,11 +171,11 @@ public class OperationTests
         using var caller = new CancellationTokenSource();
         var cancelled = checker.WaitAsync("_acme-challenge.cancel.test.", Fixture.Value, caller.Token);
         var others = Enumerable.Range(1, 31).Select(_ => checker.WaitAsync(Fixture.Owner, Fixture.Value)).ToArray();
-        await waiting.Task;
+        await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
         caller.Cancel();
         Assert.Equal(caller.Token, (await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled)).CancellationToken);
         Assert.All(await Task.WhenAll(others), r => Assert.Equal(DnsReadinessOutcome.Ready, r.Outcome));
-        Assert.Equal(31, f.Eligible);
+        await f.AssertSignals(31);
         var unavailable = f.Checker(signal: () => throw new IOException());
         Assert.Equal(DnsReadinessOutcome.Ready, (await unavailable.WaitAsync(Fixture.Owner, Fixture.Value)).Outcome);
     }

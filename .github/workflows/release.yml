@@ -9,6 +9,7 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 jobs:
   release:
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     environment: nuget
     permissions:

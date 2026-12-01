@@ -1,5 +1,4 @@
 <Solution>
   <Project Path="src/KeelMatrix.DnsReadiness/KeelMatrix.DnsReadiness.csproj" />
   <Project Path="tests/KeelMatrix.DnsReadiness.Tests/KeelMatrix.DnsReadiness.Tests.csproj" />
-  <Project Path="samples/Observe/Observe.csproj" />
 </Solution>

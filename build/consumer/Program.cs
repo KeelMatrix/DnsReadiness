@@ -12,6 +12,20 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--loopback-probe" && int.TryParse(args[1], out int fixturePort))
+        {
+            var options = new DnsReadinessOptions(new IPEndPoint(IPAddress.Loopback, fixturePort))
+            {
+                Timeout = TimeSpan.FromSeconds(1), QueryTimeout = TimeSpan.FromMilliseconds(200),
+                PollInterval = TimeSpan.FromMilliseconds(250),
+                AllowedNonPublicAuthoritativeAddresses = new[] { IPAddress.Parse("127.0.0.2"), IPAddress.Parse("127.0.0.3") }
+            };
+            var evidence = await new DnsReadinessChecker(options).WaitAsync("_acme-challenge.dns-01.test.", new string('A', 43));
+            Console.WriteLine($"{evidence.Outcome} {evidence.Reason} rounds={evidence.CompletedRounds} queries={evidence.LogicalQueries}");
+            foreach (var server in evidence.Nameservers)
+                foreach (var ep in server.Endpoints) Console.WriteLine($"{ep.Address} {ep.Status}");
+            return 0;
+        }
         if (args.Length == 3)
         {
             // Disposable local zone used by the staging integration.
@@ -59,11 +73,23 @@ internal static class Program
         await AnswerAsync(peer, 6, new byte[22]); // Exact-owner SOA with root MNAME and RNAME
         await AnswerAsync(peer, 2, Encoding.ASCII.GetBytes("\u0004bad-\0"));
         CheckResult(await ns, DnsReadinessReason.UnsupportedName, 3);
-        Console.WriteLine($"{asset} passed caller, CNAME and nameserver label checks.");
+        foreach (byte phase in new byte[] { 6, 2, 1, 28 })
+        {
+            var pending = checker.WaitAsync(validOwner, value, timeout.Token);
+            await AnswerAsync(peer, 5, null);
+            if (phase != 6) await AnswerAsync(peer, 6, new byte[22]);
+            if (phase is 1 or 28) await AnswerAsync(peer, 2, Encoding.ASCII.GetBytes("\u0003ns1\u0004test\0"));
+            if (phase == 28) await AnswerAsync(peer, 1, null);
+            await AnswerAsync(peer, phase, Encoding.ASCII.GetBytes("\u0004bad-\0"), 5);
+            var rejected = await pending;
+            if (rejected.Reason != DnsReadinessReason.UnsupportedName || rejected.Zone != null || rejected.TargetOwner != null)
+                throw new InvalidOperationException($"Incorrect alias or incomplete view at question {phase}.");
+        }
+        Console.WriteLine($"{asset} {version} passed caller, discovery and incomplete-view checks.");
         return 0;
     }
 
-    private static async Task AnswerAsync(UdpClient peer, byte type, byte[]? data)
+    private static async Task AnswerAsync(UdpClient peer, byte type, byte[]? data, byte? answerType = null)
     {
         var incoming = await peer.ReceiveAsync();
         var query = incoming.Buffer;
@@ -75,7 +101,7 @@ internal static class Program
         if (data != null)
         {
             reply[7] = 1;
-            byte[] header = { 0xc0, 12, 0, type, 0, 1, 0, 0, 0, 1, 0, checked((byte)data.Length) };
+            byte[] header = { 0xc0, 12, 0, answerType ?? type, 0, 1, 0, 0, 0, 1, 0, checked((byte)data.Length) };
             header.CopyTo(reply, query.Length);
             data.CopyTo(reply, query.Length + header.Length);
         }

@@ -18,11 +18,19 @@ internal sealed class Fixture : IDnsWire, IClock
     internal Func<Request, CancellationToken, Task>? Before { get; set; }
     internal ConcurrentQueue<Request> Requests { get; } = new();
     internal int Eligible;
+    internal async Task AssertSignals(int count)
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        while (Volatile.Read(ref Eligible) < count) await Task.Delay(5, guard.Token);
+        Xunit.Assert.Equal(count, Volatile.Read(ref Eligible));
+    }
+
     private long ticks;
     private int active, peak;
     public int Peak => peak;
     public TimeSpan Now => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
-    public DateTimeOffset UtcNow => DateTimeOffset.UnixEpoch + Now;
+    internal Action? OnUtcRead { get; set; }
+    public DateTimeOffset UtcNow { get { OnUtcRead?.Invoke(); return DateTimeOffset.UnixEpoch + Now; } }
     public void Advance(TimeSpan by) => Interlocked.Add(ref ticks, by.Ticks);
     public Task Delay(TimeSpan delay, CancellationToken token) { token.ThrowIfCancellationRequested(); Advance(delay); return Task.CompletedTask; }
 

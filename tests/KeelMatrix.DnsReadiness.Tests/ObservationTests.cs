@@ -51,7 +51,7 @@ public class ObservationTests
         Assert.Equal("9.9.9.2", server.Endpoints[0].Address);
         Assert.Equal(DnsAuthorityStatus.NotAttempted, server.Endpoints[1].Status);
         Assert.DoesNotContain(f.Requests, q => !q.Recursive && q.Endpoint.Address.ToString() == "9.9.9.10");
-        Assert.Equal(expected == DnsAuthorityStatus.Matched ? 1 : 0, f.Eligible);
+        await f.AssertSignals(expected == DnsAuthorityStatus.Matched ? 1 : 0);
     }
 
     [Fact]

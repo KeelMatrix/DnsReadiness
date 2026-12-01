@@ -18,6 +18,7 @@ internal sealed partial class Operation
     private int queries, rounds, restarts;
     private Stop? terminal;
     private View latest;
+    private View? lastComplete;
     private DateTimeOffset? observedStart, observedEnd;
     private bool discoveryUnavailable = true;
 
@@ -36,7 +37,7 @@ internal sealed partial class Operation
         lifetime.CancelAfter(settings.Timeout);
     }
 
-    internal async Task<DnsReadinessResult> RunAsync(Action eligible)
+    internal async Task<DnsReadinessResult> RunAsync()
     {
         using (lifetime)
         {
@@ -50,10 +51,12 @@ internal sealed partial class Operation
                     // Keep the last useful evidence while a new discovery is in flight.
                     if (await Discover(view).ConfigureAwait(false))
                     {
+                        lastComplete = view;
                         SetView(view);
                         discoveryUnavailable = false;
                         observedStart = clock.UtcNow;
                         await Observe(view).ConfigureAwait(false);
+                        CheckTime();
                         observedEnd = clock.UtcNow;
                         rounds++;
                         if (view.Servers.All(s => s.Status == DnsAuthorityStatus.Matched))
@@ -66,9 +69,9 @@ internal sealed partial class Operation
                                     CheckTime();
                                     var result = Result(DnsReadinessOutcome.Ready, DnsReadinessReason.None);
                                     CheckTime();
-                                    try { eligible(); } catch (Exception) { /* Optional telemetry cannot change DNS evidence. */ }
                                     return result;
                                 }
+                                lastComplete = final;
                                 SetView(final);
                                 if (restarts == 4) throw Halt(DnsReadinessOutcome.LimitExceeded, DnsReadinessReason.TopologyChangeLimit);
                                 restarts++;
@@ -104,7 +107,7 @@ internal sealed partial class Operation
     }
 
     private DnsReadinessResult Result(DnsReadinessOutcome outcome, DnsReadinessReason reason) =>
-        new(outcome, reason, owner, latest.Target, latest.Zone, latest.Chain, latest.Servers.Select(s => s.Snapshot()).ToArray(),
+        new(outcome, reason, owner, lastComplete?.Target, lastComplete?.Zone, latest.Chain, latest.Servers.Select(s => s.Snapshot()).ToArray(),
             startedUtc, clock.UtcNow, observedStart, observedEnd, clock.Now - start, rounds, queries, restarts);
 
     private TimeSpan Remaining => settings.Timeout - (clock.Now - start);
@@ -163,33 +166,42 @@ internal sealed partial class Operation
                     Math.Max(1, (int)Math.Ceiling(left.TotalMilliseconds)), query.Token).ConfigureAwait(false);
                 CheckTime();
                 if (clock.Now >= expires || query.IsCancellationRequested) throw new TimeoutException();
-                if (reply.Count > 512) throw Halt(DnsReadinessOutcome.LimitExceeded, DnsReadinessReason.RecordLimit);
+                if (reply.Count > 512)
+                {
+                    var limit = Halt(DnsReadinessOutcome.LimitExceeded, DnsReadinessReason.RecordLimit);
+                    if (recursive) throw limit;
+                    return new Exchange(reply, transport, DnsAuthorityStatus.InvalidResponse);
+                }
                 if (!reply.Truncated) return new Exchange(reply, transport, DnsAuthorityStatus.NotAttempted);
                 if (transport == DnsTransport.Tcp) return new Exchange(reply, transport, DnsAuthorityStatus.InvalidResponse);
                 transport = DnsTransport.Tcp;
             }
         }
-        catch (EndOfStreamException)
+        catch (Exception e) when (TransportCause(e) is EndOfStreamException)
         {
             CheckTime();
             return new Exchange(null, transport, DnsAuthorityStatus.InvalidResponse);
         }
-        catch (Exception e) when (e is SocketException or IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception e) when (TransportCause(e) is SocketException or IOException or TimeoutException or OperationCanceledException or ObjectDisposedException)
         {
             caller.ThrowIfCancellationRequested();
             // A deadline can interrupt the final route. Retain the attempted
             // endpoint even though its reply cannot count toward readiness.
-            if (attempted && !recursive && terminal == null && (Remaining <= TimeSpan.Zero || lifetime.IsCancellationRequested))
+            if (attempted && !recursive && (Remaining <= TimeSpan.Zero || lifetime.IsCancellationRequested))
                 return new Exchange(null, transport, DnsAuthorityStatus.Unreachable);
             CheckTime();
             return new Exchange(null, transport, DnsAuthorityStatus.Unreachable);
         }
-        catch (Exception e) when (e is DnsClientException or ArgumentException or FormatException)
+        catch (Exception e) when (TransportCause(e) is DnsClientException or ArgumentException or FormatException)
         {
             CheckTime();
             return new Exchange(null, transport, DnsAuthorityStatus.InvalidResponse);
         }
     }
+
+    // The .NET Standard transport can surface a single socket fault through Task.Result.
+    private static Exception TransportCause(Exception error) =>
+        error is AggregateException aggregate ? aggregate.GetBaseException() : error;
 
     private sealed class Exchange
     {

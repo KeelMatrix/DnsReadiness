@@ -23,10 +23,10 @@ public sealed class DnsReadinessOptions
     /// <summary>Overall deadline, from one second to thirty minutes. Defaults to two minutes.</summary>
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(2);
 
-    /// <summary>Maximum duration of one logical query including TCP fallback. Defaults to two seconds.</summary>
+    /// <summary>Maximum duration of one logical query including TCP fallback. Defaults to two seconds. Set between 100 milliseconds and ten seconds, at most Timeout.</summary>
     public TimeSpan QueryTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>Delay after an unsuccessful round. Defaults to two seconds.</summary>
+    /// <summary>Delay after an unsuccessful round. Defaults to two seconds. Set between 250 milliseconds and thirty seconds.</summary>
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Up to sixteen exact additional unicast addresses trusted for direct port 53 queries.</summary>
@@ -40,7 +40,9 @@ internal sealed class Settings
         if (options is null) throw new ArgumentNullException(nameof(options));
         Bootstrap = options.BootstrapResolver;
         Timeout = Range(options.Timeout, 1000, 1800000, nameof(options.Timeout));
-        QueryTimeout = Range(options.QueryTimeout, 100, Math.Min(10000, Timeout.TotalMilliseconds), nameof(options.QueryTimeout));
+        QueryTimeout = Range(options.QueryTimeout, 100, 10000, nameof(options.QueryTimeout));
+        if (QueryTimeout > Timeout)
+            throw new ArgumentOutOfRangeException(nameof(options.QueryTimeout), "QueryTimeout must be less than or equal to Timeout.");
         PollInterval = Range(options.PollInterval, 250, 30000, nameof(options.PollInterval));
         var addresses = options.AllowedNonPublicAuthoritativeAddresses;
         if (addresses == null || addresses.Count > 16)

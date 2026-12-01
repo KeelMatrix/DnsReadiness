@@ -49,10 +49,10 @@ public sealed class DnsReadinessResult
     /// <summary>Normalized caller-supplied challenge owner.</summary>
     public string OriginalOwner { get; }
 
-    /// <summary>Final owner identified by discovery, when known.</summary>
+    /// <summary>Final owner of the last complete discovery. Null until a complete view is available.</summary>
     public string? TargetOwner { get; }
 
-    /// <summary>Exact SOA owner, when known.</summary>
+    /// <summary>Zone of the last complete discovery. Null until a complete view is available.</summary>
     public string? Zone { get; }
 
     /// <summary>CNAME path, beginning with the original owner.</summary>

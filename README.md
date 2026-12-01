@@ -41,7 +41,7 @@ The host selects a trusted recursive DNS endpoint and supplies the already-compu
 
 Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. Labels may contain ASCII letters, digits, underscores and internal hyphens. For example, `_acme-challenge.dns-01.example.` is valid. A hyphen at the start or end of any label is invalid on every platform. Nameserver names also exclude underscores. Supply internationalized names as validated ASCII A-labels.
 
-Use exactly 43 case-sensitive base64url characters for the expected value. Invalid caller arguments raise `ArgumentException` before DNS I/O. If an exact-owner IN CNAME or NS answer supplies a target with an invalid label, the checker returns `InvalidDiscovery` with reason `UnsupportedName` before querying that target.
+Use exactly 43 case-sensitive base64url characters for the expected value. Invalid caller arguments raise `ArgumentException` before DNS I/O. At every discovery step, including final confirmation, an exact-owner IN CNAME with an unsupported target terminates the wait with `InvalidDiscovery / UnsupportedName`. This also applies to a selected zone or nameserver outside the supported name profile, including IP literals. Applicable ancestor DNAMEs and valid aliases of nameservers give `UnsupportedAlias`. The checker never queries a rejected target.
 
 Discovery queries the configured endpoint for exact-owner IN CNAME records, then walks upward for an exact-owner SOA answer. It reads the zone's NS set and queries both A and AAAA for each member. Address hints from the Additional section are ignored. A missing family response, unavailable nameserver or temporary bootstrap failure can prevent readiness. The chosen bootstrap defines the view. DNSSEC authentication, parent-delegation verification, every anycast site and global cache convergence are outside the coverage.
 
@@ -49,16 +49,18 @@ Discovery queries the configured endpoint for exact-owner IN CNAME records, then
 
 `Ready` requires a complete round. Direct TXT requests use port 53 with recursion disabled. IPv4 routes are tried first in numeric order, followed by IPv6. An unreachable route permits another address for that nameserver. The first correlated reply decides its observation, even when the reply lacks the expected value. A truncated UDP exchange allows one TCP fallback. TXT character-strings join only within a single resource record. Owner, class, authoritative flag, response code and exact data all matter.
 
-Inspect `Outcome`, `Reason`, `Nameservers` and each member's `Endpoints`. Unused addresses carry `NotAttempted`. Results include the latest evidence, observation interval and counters. `TimedOut` includes the last available evidence. `InvalidDiscovery` covers structurally unusable names or aliases. `DestinationBlocked` identifies a prohibited route. `LimitExceeded` identifies exhausted work or topology limits. Caller cancellation throws `OperationCanceledException` with the caller's token.
+Inspect `Outcome`, `Reason`, `Nameservers` and each member's `Endpoints`. Unused addresses carry `NotAttempted`. A responding endpoint over the record limit carries `InvalidResponse`, its transport and observation time. `TargetOwner` and `Zone` identify the last complete discovery. Both are null until the first complete discovery, even when a partial chain or nameserver evidence is available. Results include the observation interval and counters. `TimedOut` includes the last available evidence. `InvalidDiscovery` covers structurally unusable names or aliases. `DestinationBlocked` identifies a prohibited route. `LimitExceeded` identifies exhausted work or topology limits. Caller cancellation throws `OperationCanceledException` with the caller's token.
 
 | Per operation | Default or limit |
 |---|---|
 | Overall timeout | 2 min, configurable from 1 s to 30 min |
-| Whole query including TCP fallback | 2 s, configurable from 100 ms to 10 s and bounded by the overall timeout |
+| Whole query including TCP fallback | 2 s, configurable from 100 ms to 10 s. Construction requires `QueryTimeout <= Timeout`. Set both for an overall timeout below 2 s. |
 | Poll interval | 2 s, configurable from 250 ms to 30 s |
 | Concurrent and total logical queries | 4 concurrent and 2,048 total, including confirmation |
 | Topology | 8 CNAME links, 16 nameservers, 8 addresses per nameserver, 4 change restarts |
 | Response | 512 resource records after parsing, one DNS frame up to 65,535 bytes |
+
+For `DiscoveryUnavailable`, check that the configured bootstrap responds and returns the expected SOA and complete NS set. Check both A and AAAA lookups for each nameserver. An empty family can be valid when the other supplies addresses. A failed lookup leaves discovery incomplete. For `MissingValue`, check that the DNS provider has published the expected TXT at the final owner, then query the reported authoritative endpoint directly with recursion disabled. Keep the ACME challenge pending until your application has the evidence it needs.
 
 ## Destination and privacy controls
 
@@ -68,8 +70,8 @@ After a complete Ready operation, shared KeelMatrix telemetry may store local id
 
 ## Compatibility and examples
 
-The NuGet package contains `net8.0` and `netstandard2.0` library assets. The qualification suite targets .NET 10 and 11 hosts. The command-line sample takes a bootstrap address, port, owner and expected value and prints per-server status. [Observe sample](https://github.com/KeelMatrix/DnsReadiness/tree/main/samples/Observe)
+The NuGet package contains `net8.0` and `netstandard2.0` library assets. The qualification targets are .NET 10 and 11 on Windows x64, Linux x64 and macOS arm64. Local Windows and Ubuntu under WSL have package-consumer evidence. Hosted qualification and native macOS results are pending for the first release. The Observe sample consumes the package and prints the outcome, reason and per-server status. [Observe sample](https://github.com/KeelMatrix/DnsReadiness/tree/main/samples/Observe)
 
 ## Building from source
 
-Use the .NET SDK in `global.json`, both .NET 10 and 11 runtimes, and PowerShell 7.4 or later. Run `pwsh build/validate.ps1` to restore, build, test and exercise the packages. `-WithoutIcon` creates development artifacts for local qualification when artwork is absent.
+Use the .NET SDK in `global.json`, both .NET 10 and 11 runtimes, and PowerShell 7.4 or later. Run `pwsh build/validate.ps1` to restore, build, test and exercise the packages. `-WithoutIcon` creates development artifacts for local qualification when artwork is absent. See the [build guide](build/README.md) and [local DNS and ACME fixtures](tests/staging/README.md).

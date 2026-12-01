@@ -1,1 +1,81 @@
 #nullable enable
+KeelMatrix.DnsReadiness.DnsAuthorityObservation
+KeelMatrix.DnsReadiness.DnsAuthorityObservation.Endpoints.get -> System.Collections.Generic.IReadOnlyList<KeelMatrix.DnsReadiness.DnsEndpointObservation!>!
+KeelMatrix.DnsReadiness.DnsAuthorityObservation.Name.get -> string!
+KeelMatrix.DnsReadiness.DnsAuthorityObservation.Status.get -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.AddressResolutionFailed = 9 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.InvalidResponse = 7 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.Matched = 1 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.MissingValue = 2 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.NameError = 3 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.NotAttempted = 0 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.NotAuthoritative = 6 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.Refused = 4 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.ServerFailure = 5 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsAuthorityStatus.Unreachable = 8 -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsEndpointObservation
+KeelMatrix.DnsReadiness.DnsEndpointObservation.Address.get -> string!
+KeelMatrix.DnsReadiness.DnsEndpointObservation.DnsResponseCode.get -> int?
+KeelMatrix.DnsReadiness.DnsEndpointObservation.Elapsed.get -> System.TimeSpan
+KeelMatrix.DnsReadiness.DnsEndpointObservation.ObservedAtUtc.get -> System.DateTimeOffset?
+KeelMatrix.DnsReadiness.DnsEndpointObservation.Port.get -> int
+KeelMatrix.DnsReadiness.DnsEndpointObservation.Status.get -> KeelMatrix.DnsReadiness.DnsAuthorityStatus
+KeelMatrix.DnsReadiness.DnsEndpointObservation.Transport.get -> KeelMatrix.DnsReadiness.DnsTransport?
+KeelMatrix.DnsReadiness.DnsReadinessChecker
+KeelMatrix.DnsReadiness.DnsReadinessChecker.DnsReadinessChecker(KeelMatrix.DnsReadiness.DnsReadinessOptions! options) -> void
+KeelMatrix.DnsReadiness.DnsReadinessChecker.WaitAsync(string! challengeOwner, string! expectedValue, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<KeelMatrix.DnsReadiness.DnsReadinessResult!>!
+KeelMatrix.DnsReadiness.DnsReadinessCoverage
+KeelMatrix.DnsReadiness.DnsReadinessCoverage.EveryDiscoveredNameserver = 0 -> KeelMatrix.DnsReadiness.DnsReadinessCoverage
+KeelMatrix.DnsReadiness.DnsReadinessOptions
+KeelMatrix.DnsReadiness.DnsReadinessOptions.AllowedNonPublicAuthoritativeAddresses.get -> System.Collections.Generic.IReadOnlyList<System.Net.IPAddress!>!
+KeelMatrix.DnsReadiness.DnsReadinessOptions.AllowedNonPublicAuthoritativeAddresses.set -> void
+KeelMatrix.DnsReadiness.DnsReadinessOptions.BootstrapResolver.get -> System.Net.IPEndPoint!
+KeelMatrix.DnsReadiness.DnsReadinessOptions.DnsReadinessOptions(System.Net.IPEndPoint! bootstrapResolver) -> void
+KeelMatrix.DnsReadiness.DnsReadinessOptions.PollInterval.get -> System.TimeSpan
+KeelMatrix.DnsReadiness.DnsReadinessOptions.PollInterval.set -> void
+KeelMatrix.DnsReadiness.DnsReadinessOptions.QueryTimeout.get -> System.TimeSpan
+KeelMatrix.DnsReadiness.DnsReadinessOptions.QueryTimeout.set -> void
+KeelMatrix.DnsReadiness.DnsReadinessOptions.Timeout.get -> System.TimeSpan
+KeelMatrix.DnsReadiness.DnsReadinessOptions.Timeout.set -> void
+KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessOutcome.DestinationBlocked = 3 -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessOutcome.InvalidDiscovery = 2 -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessOutcome.LimitExceeded = 4 -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessOutcome.Ready = 0 -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessOutcome.TimedOut = 1 -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.AddressLimit = 10 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.CnameCycle = 3 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.CnameLimit = 8 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.ConflictingCname = 4 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.Deadline = 1 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.DestinationPolicy = 7 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.DiscoveryUnavailable = 2 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.NameserverLimit = 9 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.None = 0 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.QueryLimit = 12 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.RecordLimit = 11 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.TopologyChangeLimit = 13 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.UnsupportedAlias = 5 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessReason.UnsupportedName = 6 -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessResult
+KeelMatrix.DnsReadiness.DnsReadinessResult.CnameChain.get -> System.Collections.Generic.IReadOnlyList<string!>!
+KeelMatrix.DnsReadiness.DnsReadinessResult.CompletedAtUtc.get -> System.DateTimeOffset
+KeelMatrix.DnsReadiness.DnsReadinessResult.CompletedRounds.get -> int
+KeelMatrix.DnsReadiness.DnsReadinessResult.Coverage.get -> KeelMatrix.DnsReadiness.DnsReadinessCoverage
+KeelMatrix.DnsReadiness.DnsReadinessResult.Elapsed.get -> System.TimeSpan
+KeelMatrix.DnsReadiness.DnsReadinessResult.LogicalQueries.get -> int
+KeelMatrix.DnsReadiness.DnsReadinessResult.Nameservers.get -> System.Collections.Generic.IReadOnlyList<KeelMatrix.DnsReadiness.DnsAuthorityObservation!>!
+KeelMatrix.DnsReadiness.DnsReadinessResult.ObservationCompletedAtUtc.get -> System.DateTimeOffset?
+KeelMatrix.DnsReadiness.DnsReadinessResult.ObservationStartedAtUtc.get -> System.DateTimeOffset?
+KeelMatrix.DnsReadiness.DnsReadinessResult.OriginalOwner.get -> string!
+KeelMatrix.DnsReadiness.DnsReadinessResult.Outcome.get -> KeelMatrix.DnsReadiness.DnsReadinessOutcome
+KeelMatrix.DnsReadiness.DnsReadinessResult.Reason.get -> KeelMatrix.DnsReadiness.DnsReadinessReason
+KeelMatrix.DnsReadiness.DnsReadinessResult.StartedAtUtc.get -> System.DateTimeOffset
+KeelMatrix.DnsReadiness.DnsReadinessResult.TargetOwner.get -> string?
+KeelMatrix.DnsReadiness.DnsReadinessResult.TopologyRestarts.get -> int
+KeelMatrix.DnsReadiness.DnsReadinessResult.Zone.get -> string?
+KeelMatrix.DnsReadiness.DnsTransport
+KeelMatrix.DnsReadiness.DnsTransport.Tcp = 1 -> KeelMatrix.DnsReadiness.DnsTransport
+KeelMatrix.DnsReadiness.DnsTransport.Udp = 0 -> KeelMatrix.DnsReadiness.DnsTransport

@@ -30,6 +30,6 @@
     <None Include="../../icon.png" Pack="true" PackagePath="/" Link="icon.png" Condition="'$(PackageIcon)' != ''" />
     <None Remove="README.md" />
     <None Include="README.md" Pack="true" PackagePath="/" />
-    <None Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE;../../THIRD-PARTY-NOTICES.md;../../PRIVACY.md;../../SECURITY.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

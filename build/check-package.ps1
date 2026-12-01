@@ -42,7 +42,11 @@ foreach ($name in $expected) {
         }
         if (!$symbols) {
             if ($metadata.authors -cne 'KeelMatrix' -or $metadata.license.InnerText -cne 'MIT') { throw 'Incorrect package author or license.' }
-            $allowed += 'README.md','LICENSE','THIRD-PARTY-NOTICES.md'
+            $allowed += 'README.md','LICENSE','THIRD-PARTY-NOTICES.md','PRIVACY.md','SECURITY.md'
+            foreach ($document in 'PRIVACY.md','SECURITY.md') {
+                $packed = $zip.GetEntry($document)
+                if (!$packed -or (HashEntry $packed) -ne (Get-FileHash "$root/$document").Hash) { throw "Incorrect or missing $document." }
+            }
             if (!$WithoutIcon) {
                 $allowed += 'icon.png'
                 if ($metadata.icon -cne 'icon.png' -or (HashEntry $zip.GetEntry('icon.png')) -ne (Get-FileHash "$root/icon.png").Hash) { throw 'Incorrect package icon.' }

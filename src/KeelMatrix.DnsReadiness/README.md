@@ -37,35 +37,16 @@ else
 
 The host selects a trusted recursive DNS endpoint and supplies the already-computed owner and value. DNS writes, ACME credentials, challenge submission and certificate renewal belong to the host. You can reuse the checker across concurrent calls. It snapshots configuration at construction.
 
-## Inputs and discovery
+## Inputs and results
 
-Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. Labels may contain ASCII letters, digits, underscores and internal hyphens. For example, `_acme-challenge.dns-01.example.` is valid. A hyphen at the start or end of any label is invalid on every platform. Nameserver names also exclude underscores. Supply internationalized names as validated ASCII A-labels.
+Supply an ASCII `_acme-challenge` owner and its exact 43-character base64url value. Hyphens are legal inside a label. A leading or trailing hyphen raises `ArgumentException` for a supplied owner. An invalid target of a relevant CNAME or NS record gives `InvalidDiscovery / UnsupportedName` before the checker sends to that target. An applicable DNAME gives `UnsupportedAlias`. Caller cancellation throws with the caller's token.
 
-Use exactly 43 case-sensitive base64url characters for the expected value. Invalid caller arguments raise `ArgumentException` before DNS I/O. If an exact-owner IN CNAME or NS answer supplies a target with an invalid label, the checker returns `InvalidDiscovery` with reason `UnsupportedName` before querying that target.
+The default overall timeout is two minutes (1 second–30 minutes). The default whole-query timeout is two seconds (100 milliseconds–10 seconds). Construction requires `QueryTimeout <= Timeout`. The poll interval defaults to two seconds (250 milliseconds–30 seconds).
 
-Discovery queries the configured endpoint for exact-owner IN CNAME records, then walks upward for an exact-owner SOA answer. It reads the zone's NS set and queries both A and AAAA for each member. Address hints from the Additional section are ignored. A missing family response, unavailable nameserver or temporary bootstrap failure can prevent readiness. The chosen bootstrap defines the view. DNSSEC authentication, parent-delegation verification, every anycast site and global cache convergence are outside the coverage.
+Inspect `Outcome`, `Reason` and the per-nameserver endpoints. `TargetOwner` and `Zone` identify the last complete discovery and are null until discovery succeeds. For `DiscoveryUnavailable`, check the trusted resolver's SOA, NS and both address-family responses. For `MissingValue`, verify TXT publication at the final owner on the responding authority. [Discovery, route evidence and limits](https://github.com/KeelMatrix/DnsReadiness#inputs-and-discovery)
 
-## Reading the result
+Direct TXT queries use port 53. A prohibited address stops the entire operation, including when a sibling address lookup fails. Only trusted configuration should grant an exact nonpublic destination exception. The package includes SECURITY.md and PRIVACY.md. [Destination policy](https://github.com/KeelMatrix/DnsReadiness/blob/main/SECURITY.md)
 
-`Ready` requires a complete round. Direct TXT requests use port 53 with recursion disabled. IPv4 routes are tried first in numeric order, followed by IPv6. An unreachable route permits another address for that nameserver. The first correlated reply decides its observation, even when the reply lacks the expected value. A truncated UDP exchange allows one TCP fallback. TXT character-strings join only within a single resource record. Owner, class, authoritative flag, response code and exact data all matter.
+After Ready, optional telemetry may store local identity and queue events for outbound delivery. It receives no DNS names, addresses or TXT values. Delivery failures leave the DNS result intact. Set `KEELMATRIX_NO_TELEMETRY=1` before starting your app to opt out. [Privacy and the shared client](https://github.com/KeelMatrix/DnsReadiness/blob/main/PRIVACY.md)
 
-Inspect `Outcome`, `Reason`, `Nameservers` and each member's `Endpoints`. Unused addresses carry `NotAttempted`. Results include the latest evidence, observation interval and counters. `TimedOut` includes the last available evidence. `InvalidDiscovery` covers structurally unusable names or aliases. `DestinationBlocked` identifies a prohibited route. `LimitExceeded` identifies exhausted work or topology limits. Caller cancellation throws `OperationCanceledException` with the caller's token.
-
-| Per operation | Default or limit |
-|---|---|
-| Overall timeout | 2 min, configurable from 1 s to 30 min |
-| Whole query including TCP fallback | 2 s, configurable from 100 ms to 10 s and bounded by the overall timeout |
-| Poll interval | 2 s, configurable from 250 ms to 30 s |
-| Concurrent and total logical queries | 4 concurrent and 2,048 total, including confirmation |
-| Topology | 8 CNAME links, 16 nameservers, 8 addresses per nameserver, 4 change restarts |
-| Response | 512 resource records after parsing, one DNS frame up to 65,535 bytes |
-
-## Destination and privacy controls
-
-Bootstrap trust applies only to discovery. Direct queries require the complete address set to pass a fixed public-unicast policy. A trusted host can allow up to 16 exact additional unicast addresses through `AllowedNonPublicAuthoritativeAddresses`. Allowing loopback, link-local or private addresses authorizes outbound DNS traffic to those addresses. Unspecified addresses, multicast, limited broadcast and scoped IPv6 are rejected. Apply host-level egress controls and admission limits when inputs come from other users. [Destination policy](https://github.com/KeelMatrix/DnsReadiness/blob/main/SECURITY.md)
-
-After a complete Ready operation, shared KeelMatrix telemetry may store local identity and queue data and make a best-effort outbound request. DNS names, answers, challenge values and nameserver addresses are excluded. Set `KEELMATRIX_NO_TELEMETRY=1` to opt out. [Privacy](https://github.com/KeelMatrix/DnsReadiness/blob/main/PRIVACY.md)
-
-## Compatibility and examples
-
-The NuGet package contains `net8.0` and `netstandard2.0` library assets. The qualification suite targets .NET 10 and 11 hosts. The command-line sample takes a bootstrap address, port, owner and expected value and prints per-server status. [Observe sample](https://github.com/KeelMatrix/DnsReadiness/tree/main/samples/Observe)
+The library ships `net8.0` and `netstandard2.0` assets. See the repository for host qualification and the package-backed Observe sample. [Compatibility and examples](https://github.com/KeelMatrix/DnsReadiness#compatibility-and-examples)

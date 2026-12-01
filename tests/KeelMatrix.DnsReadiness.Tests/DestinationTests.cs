@@ -34,6 +34,64 @@ public class DestinationTests
     [InlineData("3fff:1000::")]
     public void AdjacentPublicUnicastIsAdmitted(string text) => Assert.True(Destinations.Public(IPAddress.Parse(text)));
 
+    public static IEnumerable<object[]> PartialCases()
+    {
+        foreach (bool ipv6 in new[] { false, true })
+            foreach (bool failed in new[] { false, true })
+                foreach (bool allowed in new[] { false, true })
+                    foreach (bool final in new[] { false, true })
+                        yield return new object[] { ipv6, failed, allowed, final };
+    }
+
+    [Theory, MemberData(nameof(PartialCases))]
+    public async Task AddressPolicyAppliesAcrossFailedAndEmptyFamilies(bool ipv6, bool failed, bool allowed, bool final)
+    {
+        string address = ipv6 ? "::1" : "127.0.0.1";
+        int generation = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME) generation++;
+            if (final && generation == 1) return null;
+            if (q.Type == (ipv6 ? DnsRecordType.AAAA : DnsRecordType.A)) return Fixture.Answers(Fixture.Address(q.Name, address));
+            if (q.Type == (ipv6 ? DnsRecordType.A : DnsRecordType.AAAA)) return new Reply { Code = failed ? 2 : 0 };
+            return null;
+        }
+        };
+        var options = f.Options();
+        if (allowed) options.AllowedNonPublicAuthoritativeAddresses = new[] { IPAddress.Parse(address) };
+        var result = await f.Checker(options).WaitAsync(Fixture.Owner, Fixture.Value);
+        Assert.Equal(!allowed ? DnsReadinessReason.DestinationPolicy : failed ? DnsReadinessReason.DiscoveryUnavailable : DnsReadinessReason.None, result.Reason);
+        if (!allowed)
+        {
+            var endpoint = Assert.Single(Assert.Single(result.Nameservers).Endpoints);
+            Assert.Equal((address, DnsAuthorityStatus.NotAttempted), (endpoint.Address, endpoint.Status));
+            Assert.DoesNotContain(f.Requests, q => !q.Recursive && q.Endpoint.Address.ToString() == address);
+        }
+    }
+
+    [Theory]
+    [InlineData("a.test.")]
+    [InlineData("z.test.")]
+    public async Task BlockedAcrossNameserversWinsOverIncompleteResolution(string blockedNs)
+    {
+        var f = new Fixture
+        {
+            Respond = q => q.Type switch
+        {
+            DnsRecordType.NS => Fixture.Answers(new Record(q.Name, q.Type, 1, "a.test."), new Record(q.Name, q.Type, 1, "z.test.")),
+            DnsRecordType.A when q.Name == blockedNs => Fixture.Answers(Fixture.Address(q.Name, "127.0.0.1")),
+            DnsRecordType.AAAA when q.Name != blockedNs => new Reply { Code = 2 },
+            _ => null
+        }
+        };
+        var result = await f.Run();
+        Assert.Equal(DnsReadinessReason.DestinationPolicy, result.Reason);
+        Assert.Equal("127.0.0.1", Assert.Single(result.Nameservers.Single(ns => ns.Name == blockedNs).Endpoints).Address);
+        Assert.All(f.Requests, q => Assert.True(q.Recursive));
+    }
+
     [Fact]
     public async Task OneProhibitedAddressPreventsEveryDirectSend()
     {

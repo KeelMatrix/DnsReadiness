@@ -23,7 +23,7 @@ public class InputTests
     public void InvalidNamesSendNothing(string name)
     {
         var fixture = new Fixture();
-        Assert.Throws<ArgumentException>(() => { _ = fixture.Checker().WaitAsync(name, Fixture.Value); });
+        Assert.Throws<ArgumentException>("challengeOwner", () => { _ = fixture.Checker().WaitAsync(name, Fixture.Value); });
         Assert.Empty(fixture.Requests);
     }
 
@@ -40,7 +40,7 @@ public class InputTests
         Assert.Throws<ArgumentException>(() => DnsNames.Owner("_acme-challenge." + new string('a', 62) + "-."));
         Assert.Equal("_acme-challenge.a.", DnsNames.Owner("_ACME-CHALLENGE.a"));
         foreach (var value in new[] { new string('a', 42), new string('a', 44), new string('a', 42) + "=", new string('a', 42) + " ", new string('a', 42) + "é" })
-            Assert.Throws<ArgumentException>(() => { _ = f.Checker().WaitAsync(Fixture.Owner, value); });
+            Assert.Throws<ArgumentException>("expectedValue", () => { _ = f.Checker().WaitAsync(Fixture.Owner, value); });
         Assert.Empty(f.Requests);
         Assert.Equal(DnsReadinessOutcome.Ready, (await f.Checker().WaitAsync(Fixture.Owner.ToUpperInvariant(), Fixture.Value)).Outcome);
     }
@@ -78,6 +78,29 @@ public class InputTests
         var f = new Fixture(); var o = f.Options();
         o.AllowedNonPublicAuthoritativeAddresses = new[] { address };
         Assert.ThrowsAny<ArgumentException>(() => f.Checker(o));
+    }
+
+    [Theory]
+    [InlineData(999, true)]
+    [InlineData(1000, true)]
+    [InlineData(1001, false)]
+    [InlineData(2000, false)]
+    public void QueryTimeoutMustFitOverallTimeout(int milliseconds, bool valid)
+    {
+        var f = new Fixture();
+        var o = f.Options();
+        o.QueryTimeout = TimeSpan.FromMilliseconds(milliseconds);
+        if (valid) f.Checker(o);
+        else Assert.Contains("Timeout", Assert.Throws<ArgumentOutOfRangeException>("QueryTimeout", () => f.Checker(o)).Message);
+        Assert.Empty(f.Requests);
+    }
+
+    [Fact]
+    public void ShortOverallTimeoutRequiresACompatibleQueryTimeout()
+    {
+        var options = new DnsReadinessOptions(Fixture.Bootstrap) { Timeout = TimeSpan.FromSeconds(1) };
+        var error = Assert.Throws<ArgumentOutOfRangeException>("QueryTimeout", () => new DnsReadinessChecker(options));
+        Assert.Contains("less than or equal to Timeout", error.Message);
     }
 
     [Fact]

@@ -12,3 +12,10 @@ TestResults/
 *.cache
 .DS_Store
 Thumbs.db
+.env
+.env.*
+keelmatrix.telemetry.json
+*.nupkg
+*.snupkg
+local-feed/
+coverage/

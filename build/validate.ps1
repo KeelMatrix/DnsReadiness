@@ -12,6 +12,7 @@ try {
     . "$PSScriptRoot/check-metadata.ps1"
     Test-RepositoryMetadata $root
     & "$PSScriptRoot/test-metadata.ps1"
+    & "$PSScriptRoot/test-release.ps1"
     & "$PSScriptRoot/check-ignores.ps1" $root
     dotnet restore --locked-mode --configfile NuGet.config
     dotnet format --no-restore --verify-no-changes

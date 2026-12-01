@@ -1,5 +1,5 @@
 # Contributing
 
-Use the SDK selected by `global.json`. Set `KEELMATRIX_NO_TELEMETRY=1` before running the build, samples or tests. Run `pwsh build/validate.ps1`; use `-WithoutIcon` to build development packages when artwork is absent.
+Install the SDK selected by `global.json` and set `KEELMATRIX_NO_TELEMETRY=1` for development. Use local resolvers or in-memory fixtures and include the observed result, expected result and commands with your change. The build guide covers locked restore, package checks and local consumer validation. [Build guide](build/README.md)
 
-Use a local resolver or the in-memory DNS fixture for regression tests. Include the observed result, expected result and verification commands with a change. Report sensitive issues through the private route in SECURITY.md.
+Send sensitive product reports through the private security channel. Conduct concerns follow the reporting route in the code of conduct. [Security reporting](SECURITY.md#reporting-a-vulnerability) · [Conduct reporting](CODE_OF_CONDUCT.md#enforcement)

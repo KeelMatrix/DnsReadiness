@@ -5,6 +5,111 @@ namespace KeelMatrix.DnsReadiness.Tests;
 
 public class DiscoveryTests
 {
+    public static IEnumerable<object[]> AliasCases()
+    {
+        foreach (var phase in new[] { DnsRecordType.CNAME, DnsRecordType.SOA, DnsRecordType.NS, DnsRecordType.A, DnsRecordType.AAAA })
+            foreach (bool final in new[] { false, true })
+                foreach (int code in new[] { 0, 3 })
+                    foreach (var target in new[] { "-bad.test.", "bad-.test." })
+                        yield return new object[] { phase, final, code, target };
+    }
+
+    [Theory, MemberData(nameof(AliasCases))]
+    public async Task RelevantAliasIsValidatedBeforePhaseDispatch(DnsRecordType phase, bool final, int code, string target)
+    {
+        int generation = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner) generation++;
+            if (generation < (final ? 2 : 1) || q.Type != phase) return null;
+            return new Reply { Code = code, Answers = new[] { Alias(q.Name, target) } };
+        }
+        };
+        var result = await f.Run();
+        Assert.Equal((DnsReadinessOutcome.InvalidDiscovery, DnsReadinessReason.UnsupportedName), (result.Outcome, result.Reason));
+        Assert.DoesNotContain(f.Requests, q => q.Name == target);
+        Assert.Equal(final ? Fixture.Owner : null, result.TargetOwner);
+        Assert.Equal(final ? Fixture.Zone : null, result.Zone);
+    }
+
+    public static IEnumerable<object[]> DnameCases()
+    {
+        foreach (var phase in new[] { DnsRecordType.CNAME, DnsRecordType.SOA, DnsRecordType.NS, DnsRecordType.A, DnsRecordType.AAAA })
+            foreach (int code in new[] { 0, 3 })
+                foreach (bool final in new[] { false, true })
+                    foreach (bool synthesized in new[] { false, true })
+                        yield return new object[] { phase, code, final, synthesized };
+    }
+
+    [Theory, MemberData(nameof(DnameCases))]
+    public async Task ApplicableDnamePrecedesSynthesizedCname(DnsRecordType phase, int code, bool final, bool synthesized)
+    {
+        int generation = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner) generation++;
+            if (q.Type != phase || (final && generation < 2)) return null;
+            var dname = new Record("test.", DnsRecordType.DNAME, 1, "other.");
+            return new Reply { Code = code, Answers = synthesized ? new[] { dname, Alias(q.Name, "new.other.") } : new[] { dname } };
+        }
+        };
+        var result = await f.Run();
+        Assert.Equal(DnsReadinessReason.UnsupportedAlias, result.Reason);
+        Assert.DoesNotContain(f.Requests, q => q.Name == "new.other.");
+        Assert.Equal(final ? 1 : 0, result.CompletedRounds);
+    }
+
+    [Fact]
+    public async Task IrrelevantAliasesCannotOverrideACompleteView()
+    {
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            var reply = Fixture.Default(q);
+            reply.Answers = reply.Answers.Concat(new[] {
+                Alias("unrelated.", "-bad."), new Record(q.Name, DnsRecordType.CNAME, 3, "-bad."),
+                new Record("unrelated.", DnsRecordType.DNAME, 1, "-bad."), new Record("test.", DnsRecordType.DNAME, 3, "-bad.")
+            }).ToArray();
+            return reply;
+        }
+        };
+        Assert.Equal(DnsReadinessOutcome.Ready, (await f.Run()).Outcome);
+        Assert.DoesNotContain(f.Requests, q => q.Name == "-bad.");
+    }
+
+    [Theory]
+    [InlineData("192.0.2.1.", "192.0.2.1.", false)]
+    [InlineData("192.0.2.1.", "192.0.2.1.", true)]
+    [InlineData("123.example.test.", "example.test.", false)]
+    [InlineData("123.example.test.", ".", false)]
+    public async Task OnlySupportedZonesCanBeSelected(string suffix, string zone, bool final)
+    {
+        var owner = "_acme-challenge." + suffix;
+        int generation = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME) generation++;
+            string selected = final && generation == 1 ? owner : zone;
+            return q.Type switch
+            {
+                DnsRecordType.SOA => q.Name == selected ? Fixture.Answers(new Record(q.Name, q.Type, 1, "")) : Fixture.Answers(),
+                DnsRecordType.NS => Fixture.Answers(new Record(q.Name, q.Type, 1, Fixture.Ns)),
+                _ => null
+            };
+        }
+        };
+        var result = await f.Checker().WaitAsync(owner, Fixture.Value);
+        if (zone == "192.0.2.1.") Assert.Equal(DnsReadinessReason.UnsupportedName, result.Reason);
+        else Assert.Equal((DnsReadinessOutcome.Ready, zone), (result.Outcome, result.Zone));
+    }
+
     private static Record Alias(string owner, string target) => new(owner, DnsRecordType.CNAME, 1, target);
 
     [Theory]
@@ -145,14 +250,42 @@ public class DiscoveryTests
     [InlineData(DnsRecordType.A)]
     [InlineData(DnsRecordType.AAAA)]
     [InlineData(DnsRecordType.SOA)]
+    [InlineData(DnsRecordType.CNAME)]
+    [InlineData(DnsRecordType.NS)]
     public async Task TemporaryDiscoveryFailureDoesNotSkipEvidence(DnsRecordType type)
     {
         var f = new Fixture { Respond = q => q.Type == type ? new Reply { Code = 2 } : null };
         var result = await f.Run();
         Assert.Equal(DnsReadinessReason.DiscoveryUnavailable, result.Reason);
         Assert.DoesNotContain(f.Requests, q => !q.Recursive);
-        if (type == DnsRecordType.SOA) Assert.DoesNotContain(f.Requests, q => q.Type == type && q.Name == Fixture.Zone);
+        Assert.Null(result.TargetOwner);
+        Assert.Null(result.Zone);
+        if (type is DnsRecordType.CNAME or DnsRecordType.NS) Assert.Empty(result.Nameservers);
+        else if (type == DnsRecordType.SOA) Assert.DoesNotContain(f.Requests, q => q.Type == type && q.Name == Fixture.Zone);
         else Assert.Equal(DnsAuthorityStatus.AddressResolutionFailed, result.Nameservers.Single().Status);
+    }
+
+    [Theory]
+    [InlineData(DnsRecordType.CNAME)]
+    [InlineData(DnsRecordType.SOA)]
+    [InlineData(DnsRecordType.NS)]
+    [InlineData(DnsRecordType.A)]
+    [InlineData(DnsRecordType.AAAA)]
+    public async Task ConfirmationFailureRetainsCompleteIdentity(DnsRecordType phase)
+    {
+        int attempt = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME) attempt++;
+            return attempt >= 2 && q.Type == phase ? new Reply { Code = 2 } : null;
+        }
+        };
+        var result = await f.Run();
+        Assert.Equal((DnsReadinessReason.DiscoveryUnavailable, Fixture.Owner, Fixture.Zone), (result.Reason, result.TargetOwner, result.Zone));
+        Assert.Equal(1, result.CompletedRounds);
+        Assert.Single(f.Requests, q => !q.Recursive);
     }
 
     [Theory]
@@ -188,7 +321,7 @@ public class DiscoveryTests
         Assert.Equal(DnsReadinessOutcome.Ready, result.Outcome);
         Assert.Equal(1, result.TopologyRestarts);
         Assert.Equal(2, result.CompletedRounds);
-        Assert.Equal(1, f.Eligible);
+        await f.AssertSignals(1);
     }
 
     [Fact]

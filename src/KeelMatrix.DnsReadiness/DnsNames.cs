@@ -20,18 +20,18 @@ internal static class DnsNames
         return name.ToLowerInvariant() + ".";
     }
 
-    internal static string Owner(string input)
+    internal static string Owner(string challengeOwner)
     {
-        string? name = Normalize(input);
+        string? name = Normalize(challengeOwner);
         if (name == null || !name.StartsWith("_acme-challenge.", StringComparison.Ordinal))
-            throw new ArgumentException("Supply an ASCII DNS-01 owner beginning with the _acme-challenge label. Hyphens are allowed only inside labels.", nameof(input));
+            throw new ArgumentException("Supply an ASCII DNS-01 owner beginning with the _acme-challenge label. Hyphens are allowed only inside labels.", nameof(challengeOwner));
         return name;
     }
 
-    internal static void ValidateValue(string value)
+    internal static void ValidateValue(string expectedValue)
     {
-        if (value == null || value.Length != 43 || !value.All(c => LetterOrDigit(c) || c is '_' or '-'))
-            throw new ArgumentException("Supply exactly 43 ASCII base64url characters.", nameof(value));
+        if (expectedValue == null || expectedValue.Length != 43 || !expectedValue.All(c => LetterOrDigit(c) || c is '_' or '-'))
+            throw new ArgumentException("Supply exactly 43 ASCII base64url characters.", nameof(expectedValue));
     }
 
     internal static bool MatchesTxt(byte[]? data, string expected)
