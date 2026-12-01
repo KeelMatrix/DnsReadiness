@@ -6,7 +6,7 @@ For the package socket regressions, install `dnslib==0.9.26` in a Python 3 envir
 python tests/staging/packed_dns.py <consumer-directory>
 ```
 
-The fixture tests bootstrap and confirming lookup failure, a sole unavailable route and fallback to a responding route for both assets on both hosts. It also runs Observe with and without an explicit loopback exception.
+The fixture tests bootstrap and confirming lookup failure, a sole unavailable route and fallback to a responding route for both assets on both hosts. For the sole unavailable route, the bootstrap serves one complete view and then closes. The checker must retain the unreachable endpoint from its one completed round when rediscovery times out. The fixture also runs Observe with and without an explicit loopback exception.
 
 ## Local certificate authority
 

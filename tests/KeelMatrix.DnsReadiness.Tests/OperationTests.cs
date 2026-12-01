@@ -6,6 +6,46 @@ namespace KeelMatrix.DnsReadiness.Tests;
 public class OperationTests
 {
     [Theory]
+    [InlineData(1000, 0, 28, 4, DnsReadinessReason.Deadline)] // Last poll delay reaches the deadline.
+    [InlineData(1000, 28, 28, 3, DnsReadinessReason.Deadline)] // Fourth TXT is still in flight.
+    [InlineData(1001, 29, 29, 4, DnsReadinessReason.DiscoveryUnavailable)] // First CNAME of the retry.
+    [InlineData(1100, 31, 31, 4, DnsReadinessReason.DiscoveryUnavailable)] // Zone SOA in the same retry.
+    public async Task UnreachableRouteTimeoutRetainsEvidenceForItsPhase(int timeoutMs, int expireAtQuery,
+        int expectedQueries, int completedRounds, DnsReadinessReason reason)
+    {
+        var f = new Fixture();
+        var options = f.Options();
+        options.Timeout = TimeSpan.FromMilliseconds(timeoutMs);
+        const string address = "127.0.0.2";
+        options.AllowedNonPublicAuthoritativeAddresses = new[] { System.Net.IPAddress.Parse(address) };
+        f.Respond = request =>
+        {
+            if (f.Requests.Count == expireAtQuery) f.Advance(options.Timeout - f.Now);
+            if (!request.Recursive) throw new IOException();
+            if (request.Type == DnsRecordType.A) return Fixture.Answers(Fixture.Address(request.Name, address));
+            return null;
+        };
+
+        var result = await f.Checker(options).WaitAsync(Fixture.Owner, Fixture.Value);
+        Assert.Equal((DnsReadinessOutcome.TimedOut, reason), (result.Outcome, result.Reason));
+        Assert.Equal((expectedQueries, completedRounds, 0), (result.LogicalQueries, result.CompletedRounds, result.TopologyRestarts));
+        Assert.Equal(expectedQueries, f.Requests.Count);
+        Assert.Equal(4, f.Requests.Count(r => r.Type == DnsRecordType.TXT && !r.Recursive));
+        Assert.Equal((Fixture.Owner, Fixture.Zone), (result.TargetOwner, result.Zone));
+        Assert.Equal(options.Timeout, result.Elapsed);
+        var start = DateTimeOffset.UnixEpoch.AddMilliseconds(750);
+        bool interrupted = completedRounds == 3;
+        Assert.Equal(start, result.ObservationStartedAtUtc);
+        Assert.Equal(interrupted ? (DateTimeOffset?)null : start, result.ObservationCompletedAtUtc);
+        var server = Assert.Single(result.Nameservers);
+        Assert.Equal((Fixture.Ns, DnsAuthorityStatus.Unreachable), (server.Name, server.Status));
+        var endpoint = Assert.Single(server.Endpoints);
+        Assert.Equal((address, DnsAuthorityStatus.Unreachable), (endpoint.Address, endpoint.Status));
+        Assert.Equal(DnsTransport.Udp, endpoint.Transport);
+        Assert.Equal(interrupted ? result.CompletedAtUtc : start, endpoint.ObservedAtUtc);
+    }
+
+    [Theory]
     [InlineData("discovery")]
     [InlineData("authority")]
     [InlineData("final")]

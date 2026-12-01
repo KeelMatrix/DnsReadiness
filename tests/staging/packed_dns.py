@@ -99,8 +99,9 @@ def exercise(work):
                 cmd = ["dotnet", "exec", "--runtimeconfig", out / f"host.net{host}.runtimeconfig.json",
                        out / "Consumer.dll", "--loopback-probe"]
                 invoke(cmd + [str(unused_port("127.0.0.1"))], 0, "TimedOut DiscoveryUnavailable rounds=0")
-                with peer("127.0.0.1", 0, ["127.0.0.2"]) as port:
-                    invoke(cmd + [str(port)], 0, "TimedOut Deadline", "127.0.0.2 Unreachable")
+                # After the first view, retries cannot complete discovery or replace the route evidence.
+                with peer("127.0.0.1", 0, ["127.0.0.2"], close_after_discovery=True) as port:
+                    invoke(cmd + [str(port)], 0, "TimedOut DiscoveryUnavailable rounds=1 queries=", "127.0.0.2 Unreachable")
                 with peer("127.0.0.1", 0, ["127.0.0.2", "127.0.0.3"]) as port:
                     invoke(cmd + [str(port)], 0, "Ready None", "127.0.0.2 Unreachable", "127.0.0.3 Matched")
                 with peer("127.0.0.1", 0, ["127.0.0.3"], close_after_discovery=True) as port:
