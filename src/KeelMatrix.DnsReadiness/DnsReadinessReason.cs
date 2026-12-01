@@ -11,7 +11,7 @@ public enum DnsReadinessReason
     DiscoveryUnavailable,
     /// <summary>A canonical-name target repeated.</summary>
     CnameCycle,
-    /// <summary>An owner had multiple distinct CNAME targets.</summary>
+    /// <summary>One CNAME, SOA or NS reply contained multiple distinct supported CNAME targets for the queried owner.</summary>
     ConflictingCname,
     /// <summary>The discovery view requires an unsupported alias.</summary>
     UnsupportedAlias,

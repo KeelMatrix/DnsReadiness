@@ -7,99 +7,114 @@ internal sealed partial class Operation
 {
     private async Task<bool> Discover(View view)
     {
+        discoveryUnavailable = true;
         try
         {
-            string name = owner;
-            while (true)
-            {
-                var reply = await Bootstrap(name, DnsRecordType.CNAME).ConfigureAwait(false);
-                if (reply == null) return false;
-                string? target = null;
-                foreach (var record in reply.Answers.Where(a => a.Is(name, DnsRecordType.CNAME)))
-                {
-                    var next = SupportedName(record.Value);
-                    if (target != null && next != target) throw Invalid(DnsReadinessReason.ConflictingCname);
-                    target = next;
-                }
-                if (target == null) break;
-                if (view.Chain.Contains(target)) throw Invalid(DnsReadinessReason.CnameCycle);
-                if (view.Chain.Count == 9) throw Limit(DnsReadinessReason.CnameLimit);
-                view.Chain.Add(target);
-                name = target;
-            }
-
-            view.Target = name;
-            string zone = name;
-            while (true)
-            {
-                var reply = await Bootstrap(zone, DnsRecordType.SOA).ConfigureAwait(false);
-                if (reply == null) return false;
-                if (reply.Answers.Any(a => a.Is(zone, DnsRecordType.CNAME))) return false;
-                if (reply.Code == 0 && reply.Answers.Any(a => a.Is(zone, DnsRecordType.SOA))) break;
-                if (zone == ".") return false;
-                zone = zone.Substring(zone.IndexOf('.') + 1);
-                if (zone.Length == 0) zone = ".";
-            }
-            view.Zone = zone == "." ? zone : SupportedName(zone);
-            var ns = await Bootstrap(zone, DnsRecordType.NS).ConfigureAwait(false);
-            if (ns == null || ns.Code != 0 || ns.Answers.Any(a => a.Is(zone, DnsRecordType.CNAME))) return false;
-            var names = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (var record in ns.Answers.Where(a => a.Is(zone, DnsRecordType.NS)))
-            {
-                names.Add(SupportedName(record.Value, true));
-                if (names.Count > 16) throw Limit(DnsReadinessReason.NameserverLimit);
-            }
-            if (names.Count == 0) return false;
-            view.Servers = names.Select(n => new Server(n)).ToArray();
-            bool complete = true;
-            foreach (var server in view.Servers)
-            {
-                var addresses = new HashSet<IPAddress>();
-                bool resolved = true;
-                foreach (var type in AddressTypes)
-                {
-                    var reply = await Bootstrap(server.Name, type).ConfigureAwait(false);
-                    if (reply == null) { resolved = false; continue; }
-                    if (reply.Answers.Any(a => a.Is(server.Name, DnsRecordType.CNAME))) throw Invalid(DnsReadinessReason.UnsupportedAlias);
-                    if (reply.Code != 0) { resolved = false; continue; }
-                    foreach (var record in reply.Answers.Where(a => a.Is(server.Name, type)))
-                    {
-                        if (record.Bytes?.Length != (type == DnsRecordType.A ? 4 : 16)) { resolved = false; continue; }
-                        addresses.Add(Destinations.Copy(new IPAddress(record.Bytes)));
-                        if (addresses.Count > 8) throw Limit(DnsReadinessReason.AddressLimit);
-                    }
-                }
-                if (resolved && addresses.Count > 0) server.SetAddresses(addresses);
-                else
-                {
-                    complete = false;
-                    var blocked = new HashSet<IPAddress>(addresses.Where(ip => !settings.Allows(ip)));
-                    if (blocked.Count > 0) server.SetAddresses(blocked);
-                }
-            }
-            if (view.Servers.SelectMany(s => s.Addresses).Any(ip => !settings.Allows(ip)))
-                throw Halt(DnsReadinessOutcome.DestinationBlocked, DnsReadinessReason.DestinationPolicy);
+            bool complete = await PopulateView(view).ConfigureAwait(false);
+            discoveryUnavailable = !complete;
             return complete;
         }
-        catch (Stop)
+        finally
         {
-            SetView(view);
-            throw;
+            if (discoveryUnavailable && (view.Servers.Length != 0 || ChainChanged(view) ||
+                (view.Zone != null && view.Zone != latest.Zone)))
+                SetView(view);
         }
+    }
+
+    private bool ChainChanged(View view)
+    {
+        // A matching prefix alone cannot supersede a previously learned path.
+        return !view.Chain.SequenceEqual(latest.Chain.Take(view.Chain.Count)) ||
+            (view.Target != null && view.Chain.Count != latest.Chain.Count);
+    }
+
+    private async Task<bool> PopulateView(View view)
+    {
+        string name = owner;
+        while (true)
+        {
+            var (reply, target) = await Bootstrap(name, DnsRecordType.CNAME).ConfigureAwait(false);
+            if (reply == null) return false;
+            if (target == null) break;
+            if (view.Chain.Contains(target)) throw Invalid(DnsReadinessReason.CnameCycle);
+            if (view.Chain.Count == 9) throw Limit(DnsReadinessReason.CnameLimit);
+            view.Chain.Add(target);
+            name = target;
+        }
+
+        view.Target = name;
+        string zone = name;
+        while (true)
+        {
+            var (reply, _) = await Bootstrap(zone, DnsRecordType.SOA).ConfigureAwait(false);
+            if (reply == null) return false;
+            if (reply.Code == 0 && reply.Answers.Any(a => a.Is(zone, DnsRecordType.SOA))) break;
+            if (zone == ".") return false;
+            zone = zone.Substring(zone.IndexOf('.') + 1);
+            if (zone.Length == 0) zone = ".";
+        }
+        view.Zone = zone == "." ? zone : SupportedName(zone);
+        var (ns, _) = await Bootstrap(zone, DnsRecordType.NS).ConfigureAwait(false);
+        if (ns == null || ns.Code != 0) return false;
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var record in ns.Answers.Where(a => a.Is(zone, DnsRecordType.NS)))
+        {
+            names.Add(SupportedName(record.Value, true));
+            if (names.Count > 16) throw Limit(DnsReadinessReason.NameserverLimit);
+        }
+        if (names.Count == 0) return false;
+        view.Servers = names.Select(n => new Server(n)).ToArray();
+        bool complete = true;
+        foreach (var server in view.Servers)
+        {
+            var addresses = new HashSet<IPAddress>();
+            bool resolved = true;
+            foreach (var type in AddressTypes)
+            {
+                var (reply, _) = await Bootstrap(server.Name, type).ConfigureAwait(false);
+                if (reply?.Code != 0) { resolved = false; continue; }
+                foreach (var record in reply.Answers.Where(a => a.Is(server.Name, type)))
+                {
+                    if (record.Bytes?.Length != (type == DnsRecordType.A ? 4 : 16)) { resolved = false; continue; }
+                    addresses.Add(Destinations.Copy(new IPAddress(record.Bytes)));
+                    if (addresses.Count > 8) throw Limit(DnsReadinessReason.AddressLimit);
+                }
+                if (addresses.Any(ip => !settings.Allows(ip)))
+                {
+                    server.SetAddresses(addresses);
+                    throw Halt(DnsReadinessOutcome.DestinationBlocked, DnsReadinessReason.DestinationPolicy);
+                }
+            }
+            if (resolved && addresses.Count > 0) server.SetAddresses(addresses);
+            else complete = false;
+        }
+        return complete;
     }
 
     private static readonly DnsRecordType[] AddressTypes = { DnsRecordType.A, DnsRecordType.AAAA };
 
-    private async Task<Reply?> Bootstrap(string name, DnsRecordType type)
+    private async Task<(Reply? Response, string? Alias)> Bootstrap(string name, DnsRecordType type)
     {
         var exchange = await Query(settings.Bootstrap, name, type, true).ConfigureAwait(false);
+        CheckTime();
         var reply = exchange.Reply;
-        if (exchange.Status != DnsAuthorityStatus.NotAttempted || reply == null || reply.Code is not (0 or 3)) return null;
+        if (exchange.Status != DnsAuthorityStatus.NotAttempted || reply == null || reply.Code is not (0 or 3)) return default;
         RejectDname(reply, name);
-        if (type != DnsRecordType.CNAME)
-            foreach (var alias in reply.Answers.Where(a => a.Is(name, DnsRecordType.CNAME)))
-                SupportedName(alias.Value);
-        return reply;
+        string? target = null;
+        bool conflict = false;
+        foreach (var record in reply.Answers.Where(a => a.Is(name, DnsRecordType.CNAME)))
+        {
+            var next = SupportedName(record.Value);
+            conflict |= target != null && target != next;
+            target = next;
+        }
+        if (target != null && type is DnsRecordType.A or DnsRecordType.AAAA)
+            throw Invalid(DnsReadinessReason.UnsupportedAlias);
+        if (conflict) throw Invalid(DnsReadinessReason.ConflictingCname);
+        // A single alias during the zone walk or membership lookup requires a fresh discovery.
+        if (target != null && type != DnsRecordType.CNAME) return default;
+        return (reply, target);
     }
 
     private string SupportedName(string value, bool nameserver = false) =>

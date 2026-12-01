@@ -28,7 +28,8 @@ internal sealed class Fixture : IDnsWire, IClock
     private long ticks;
     private int active, peak;
     public int Peak => peak;
-    public TimeSpan Now => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
+    internal Action? OnTimeRead { get; set; }
+    public TimeSpan Now { get { OnTimeRead?.Invoke(); return TimeSpan.FromTicks(Interlocked.Read(ref ticks)); } }
     internal Action? OnUtcRead { get; set; }
     public DateTimeOffset UtcNow { get { OnUtcRead?.Invoke(); return DateTimeOffset.UnixEpoch + Now; } }
     public void Advance(TimeSpan by) => Interlocked.Add(ref ticks, by.Ticks);

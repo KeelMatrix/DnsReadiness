@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
@@ -85,7 +86,19 @@ internal static class Program
             if (rejected.Reason != DnsReadinessReason.UnsupportedName || rejected.Zone != null || rejected.TargetOwner != null)
                 throw new InvalidOperationException($"Incorrect alias or incomplete view at question {phase}.");
         }
-        Console.WriteLine($"{asset} {version} passed caller, discovery and incomplete-view checks.");
+        var blocked = checker.WaitAsync(validOwner, value, timeout.Token);
+        await AnswerAsync(peer, 5, null);
+        await AnswerAsync(peer, 6, new byte[22]);
+        await AnswerAsync(peer, 2, Encoding.ASCII.GetBytes("\u0003ns1\u0004test\0"));
+        await AnswerAsync(peer, 1, IPAddress.Loopback.GetAddressBytes());
+        var denial = await blocked;
+        var route = denial.Nameservers.Single().Endpoints.Single();
+        if (denial.Outcome != DnsReadinessOutcome.DestinationBlocked || denial.Reason != DnsReadinessReason.DestinationPolicy ||
+            denial.LogicalQueries != 4 || route.Address != "127.0.0.1" || route.Status != DnsAuthorityStatus.NotAttempted ||
+            route.Transport.HasValue || route.ObservedAtUtc.HasValue)
+            throw new InvalidOperationException("A denied A answer must stop discovery and retain the unattempted route.");
+
+        Console.WriteLine($"{asset} {version} passed caller, discovery, denied-address and incomplete-view checks.");
         return 0;
     }
 

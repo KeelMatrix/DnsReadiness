@@ -28,13 +28,13 @@ public sealed class DnsEndpointObservation
     /// <summary>Observation on this route.</summary>
     public DnsAuthorityStatus Status { get; }
 
-    /// <summary>Last attempted transport, if available.</summary>
+    /// <summary>Last transport started on this route. Null until a send starts.</summary>
     public DnsTransport? Transport { get; }
 
     /// <summary>Numeric response code of a correlated reply, when available.</summary>
     public int? DnsResponseCode { get; }
 
-    /// <summary>UTC completion time for an attempted observation.</summary>
+    /// <summary>UTC completion time for a started observation, including an interrupted exchange.</summary>
     public DateTimeOffset? ObservedAtUtc { get; }
 
     /// <summary>Monotonic duration of this attempt.</summary>

@@ -16,18 +16,36 @@ internal sealed partial class Operation
                 for (int i = 0; i < server.Addresses.Length; i++)
                 {
                     CheckTime();
-                    var began = clock.Now;
+                    var attempt = new RouteAttempt();
                     var endpoint = new IPEndPoint(server.Addresses[i], 53);
-                    var exchange = await Query(endpoint, view.Target!, DnsRecordType.TXT, false).ConfigureAwait(false);
+                    var exchange = await Query(endpoint, view.Target!, DnsRecordType.TXT, false, attempt).ConfigureAwait(false);
+                    if (!attempt.Transport.HasValue)
+                    {
+                        CheckTime();
+                        continue;
+                    }
                     var status = Classify(exchange, view.Target!);
                     server.Endpoints[i] = new DnsEndpointObservation(endpoint.Address.ToString(), status,
-                        exchange.Transport, exchange.Reply?.Code, clock.UtcNow, clock.Now - began);
+                        attempt.Transport, exchange.Reply?.Code, clock.UtcNow, clock.Now - attempt.Began);
                     server.Status = status;
+                    CheckTime();
                     if (status != DnsAuthorityStatus.Unreachable) break;
                 }
             }
             finally { admission.Release(); }
         })).ConfigureAwait(false);
+    }
+
+    private sealed class RouteAttempt
+    {
+        internal DnsTransport? Transport { get; private set; }
+        internal TimeSpan Began { get; private set; }
+
+        internal void Start(DnsTransport transport, TimeSpan now)
+        {
+            if (!Transport.HasValue) Began = now;
+            Transport = transport;
+        }
     }
 
     private DnsAuthorityStatus Classify(Exchange exchange, string target)

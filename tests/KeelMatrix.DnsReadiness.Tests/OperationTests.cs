@@ -162,17 +162,22 @@ public class OperationTests
     {
         var f = new Fixture();
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePeers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         f.Before = async (q, ct) =>
         {
             if (q.Name == "_acme-challenge.cancel.test.") { waiting.TrySetResult(); await Task.Delay(Timeout.Infinite, ct); }
-            await Task.Yield();
+            await releasePeers.Task.WaitAsync(ct);
         };
-        var checker = f.Checker();
+        var options = f.Options();
+        options.Timeout = TimeSpan.FromSeconds(30);
+        options.QueryTimeout = TimeSpan.FromSeconds(10);
+        var checker = f.Checker(options);
         using var caller = new CancellationTokenSource();
         var cancelled = checker.WaitAsync("_acme-challenge.cancel.test.", Fixture.Value, caller.Token);
         var others = Enumerable.Range(1, 31).Select(_ => checker.WaitAsync(Fixture.Owner, Fixture.Value)).ToArray();
         await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
         caller.Cancel();
+        releasePeers.SetResult();
         Assert.Equal(caller.Token, (await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled)).CancellationToken);
         Assert.All(await Task.WhenAll(others), r => Assert.Equal(DnsReadinessOutcome.Ready, r.Outcome));
         await f.AssertSignals(31);

@@ -19,6 +19,6 @@ public sealed class DnsAuthorityObservation
     /// <summary>Result of the first responding route or the latest failure.</summary>
     public DnsAuthorityStatus Status { get; }
 
-    /// <summary>All discovered routes in numerical address order.</summary>
+    /// <summary>Known routes in numerical address order. An incomplete address lookup has no routes unless discovery found a policy denial.</summary>
     public IReadOnlyList<DnsEndpointObservation> Endpoints { get; }
 }

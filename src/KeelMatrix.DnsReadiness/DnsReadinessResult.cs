@@ -25,8 +25,8 @@ public sealed class DnsReadinessResult
         OriginalOwner = originalOwner;
         TargetOwner = targetOwner;
         Zone = zone;
-        CnameChain = Array.AsReadOnly(cnameChain.ToArray());
-        Nameservers = Array.AsReadOnly(nameservers.ToArray());
+        CnameChain = cnameChain;
+        Nameservers = nameservers;
         StartedAtUtc = startedAtUtc;
         CompletedAtUtc = completedAtUtc;
         ObservationStartedAtUtc = observationStartedAtUtc;
@@ -55,7 +55,7 @@ public sealed class DnsReadinessResult
     /// <summary>Zone of the last complete discovery. Null until a complete view is available.</summary>
     public string? Zone { get; }
 
-    /// <summary>CNAME path, beginning with the original owner.</summary>
+    /// <summary>Latest discovered CNAME path, beginning with the original owner. A partial path can supersede the last complete one.</summary>
     public IReadOnlyList<string> CnameChain { get; }
 
     /// <summary>Latest bounded nameserver evidence.</summary>
@@ -67,10 +67,10 @@ public sealed class DnsReadinessResult
     /// <summary>UTC time the wait finished.</summary>
     public DateTimeOffset CompletedAtUtc { get; }
 
-    /// <summary>Start of the reported direct observation round.</summary>
+    /// <summary>Start of the reported direct observation round. Null for discovery-only evidence.</summary>
     public DateTimeOffset? ObservationStartedAtUtc { get; }
 
-    /// <summary>End of the reported direct observation round, when finished.</summary>
+    /// <summary>End of the reported direct observation round. Null for an interrupted round or discovery-only evidence.</summary>
     public DateTimeOffset? ObservationCompletedAtUtc { get; }
 
     /// <summary>Total monotonic duration.</summary>

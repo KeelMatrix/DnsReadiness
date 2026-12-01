@@ -22,10 +22,12 @@ public sealed class DnsReadinessChecker
     /// <summary>Waits for exact per-nameserver observations and an unchanged final discovery.</summary>
     /// <param name="challengeOwner">ASCII challenge name beginning with the _acme-challenge label. Hyphens are allowed only inside labels.</param>
     /// <param name="expectedValue">Exact 43-character base64url DNS-01 digest representation.</param>
-    /// <param name="cancellationToken">Caller cancellation takes priority and throws with this token.</param>
+    /// <param name="cancellationToken">Cancellation observed at publication takes priority and throws with this token.</param>
     /// <returns>Bounded evidence for the latest discovery or observation round.
     /// An unsupported exact-owner CNAME target or selected nameserver or zone yields UnsupportedName.
-    /// Applicable DNAMEs and supported-name aliases of nameservers yield UnsupportedAlias.</returns>
+    /// Applicable DNAMEs take precedence. They and supported-name aliases of nameservers yield UnsupportedAlias.
+    /// Otherwise distinct supported CNAME targets in one discovery reply yield ConflictingCname.
+    /// At the overall deadline the result is TimedOut with the available evidence.</returns>
     /// <exception cref="ArgumentException">The owner or expected value is invalid. Validation occurs before DNS I/O.</exception>
     public Task<DnsReadinessResult> WaitAsync(string challengeOwner, string expectedValue, CancellationToken cancellationToken = default)
     {

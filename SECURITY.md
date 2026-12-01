@@ -10,7 +10,7 @@ Security fixes are prioritized for the latest released line.
 
 ## DNS trust and destinations
 
-Select one trusted numeric bootstrap resolver in host configuration. DNS-derived addresses must pass policy before direct queries begin. A prohibited address reported by either family stops the wait even when another family or nameserver cannot be resolved. The blocked endpoint is retained as unattempted. Direct queries always use port 53. This profile denies the following IPv4 prefixes.
+Select one trusted numeric bootstrap resolver in host configuration. DNS-derived addresses must pass policy before direct queries begin. A prohibited address in an accepted A or AAAA answer stops discovery before another lookup or any direct send in that discovery attempt. The blocked endpoint is retained as unattempted. Direct queries always use port 53. This profile denies the following IPv4 prefixes.
 
 ```text
 0.0.0.0/8       10.0.0.0/8       100.64.0.0/10     127.0.0.0/8
