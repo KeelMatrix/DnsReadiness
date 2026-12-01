@@ -13,7 +13,10 @@ internal static class DnsNames
         string name = input.EndsWith(".", StringComparison.Ordinal) ? input.Substring(0, input.Length - 1) : input;
         if (name.Length > 253 || IPAddress.TryParse(name, out _)) return null;
         foreach (string label in name.Split('.'))
-            if (label.Length is 0 or > 63 || !label.All(c => LetterOrDigit(c) || c == '-' || (!nameserver && c == '_'))) return null;
+        {
+            if (label.Length is 0 or > 63 || label[0] == '-' || label[label.Length - 1] == '-') return null;
+            if (!label.All(c => LetterOrDigit(c) || c == '-' || (!nameserver && c == '_'))) return null;
+        }
         return name.ToLowerInvariant() + ".";
     }
 
@@ -21,7 +24,7 @@ internal static class DnsNames
     {
         string? name = Normalize(input);
         if (name == null || !name.StartsWith("_acme-challenge.", StringComparison.Ordinal))
-            throw new ArgumentException("Supply an ASCII DNS-01 challenge owner.", nameof(input));
+            throw new ArgumentException("Supply an ASCII DNS-01 owner beginning with the _acme-challenge label. Hyphens are allowed only inside labels.", nameof(input));
         return name;
     }
 

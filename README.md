@@ -39,7 +39,9 @@ The host selects a trusted recursive DNS endpoint and supplies the already-compu
 
 ## Inputs and discovery
 
-Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. The supported characters are ASCII letters, digits, hyphens and underscores. Nameserver names exclude underscores. Supply internationalized names as validated ASCII A-labels. On Windows, the DNS transport can reject labels beginning or ending with a hyphen during query construction. Such names cannot produce a Ready result with this transport. Use exactly 43 base64url characters for the expected value, with case preserved. Invalid arguments raise an argument exception before DNS I/O.
+Supply the absolute ASCII challenge owner with the first label `_acme-challenge`. A final dot is optional. The name limit is 255 DNS wire bytes and each label is 1–63 bytes. Labels may contain ASCII letters, digits, underscores and internal hyphens. For example, `_acme-challenge.dns-01.example.` is valid. A hyphen at the start or end of any label is invalid on every platform. Nameserver names also exclude underscores. Supply internationalized names as validated ASCII A-labels.
+
+Use exactly 43 case-sensitive base64url characters for the expected value. Invalid caller arguments raise `ArgumentException` before DNS I/O. If an exact-owner IN CNAME or NS answer supplies a target with an invalid label, the checker returns `InvalidDiscovery` with reason `UnsupportedName` before querying that target.
 
 Discovery queries the configured endpoint for exact-owner IN CNAME records, then walks upward for an exact-owner SOA answer. It reads the zone's NS set and queries both A and AAAA for each member. Address hints from the Additional section are ignored. A missing family response, unavailable nameserver or temporary bootstrap failure can prevent readiness. The chosen bootstrap defines the view. DNSSEC authentication, parent-delegation verification, every anycast site and global cache convergence are outside the coverage.
 

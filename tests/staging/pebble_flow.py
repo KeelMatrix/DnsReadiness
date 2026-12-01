@@ -22,9 +22,9 @@ import requests
 
 
 class Zone:
-    name = "readiness.test."
-    server = "ns.readiness.test."
-    owner = "_acme-challenge.readiness.test."
+    name = "dns-01.test."
+    server = "ns-1." + name
+    owner = "_acme-challenge." + name
 
     def __init__(self):
         self.value = None
@@ -35,7 +35,7 @@ class Zone:
         kind = QTYPE[request.q.qtype]
         value = None
         if kind == "SOA" and name == self.name:
-            value = SOA(self.server, "hostmaster.readiness.test.", (1, 30, 30, 60, 0))
+            value = SOA(self.server, "hostmaster." + self.name, (1, 30, 30, 60, 0))
         elif kind == "NS" and name == self.name:
             value = NS(self.server)
         elif kind == "A" and name == self.server:

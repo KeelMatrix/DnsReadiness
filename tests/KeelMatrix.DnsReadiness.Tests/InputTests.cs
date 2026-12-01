@@ -9,6 +9,10 @@ public class InputTests
     [InlineData("")]
     [InlineData("_acme-challenge..test")]
     [InlineData("_acme-challenge.example..")]
+    [InlineData("_acme-challenge.-leading.test")]
+    [InlineData("_ACME-CHALLENGE.a.trailing-.")]
+    [InlineData("_acme-challenge.a.-both-.test.")]
+    [InlineData("_acme-challenge.-")]
     [InlineData("foo._acme-challenge.test")]
     [InlineData("_acme-challenge.*.test")]
     [InlineData("_acme-challenge.é.test")]
@@ -32,6 +36,8 @@ public class InputTests
         Assert.Equal(name + ".", DnsNames.Owner(name.ToUpperInvariant() + "."));
         Assert.Throws<ArgumentException>(() => DnsNames.Owner(name + "e"));
         Assert.Throws<ArgumentException>(() => DnsNames.Owner("_acme-challenge." + new string('a', 64)));
+        Assert.Throws<ArgumentException>(() => DnsNames.Owner("_acme-challenge.-" + new string('a', 62)));
+        Assert.Throws<ArgumentException>(() => DnsNames.Owner("_acme-challenge." + new string('a', 62) + "-."));
         Assert.Equal("_acme-challenge.a.", DnsNames.Owner("_ACME-CHALLENGE.a"));
         foreach (var value in new[] { new string('a', 42), new string('a', 44), new string('a', 42) + "=", new string('a', 42) + " ", new string('a', 42) + "é" })
             Assert.Throws<ArgumentException>(() => { _ = f.Checker().WaitAsync(Fixture.Owner, value); });

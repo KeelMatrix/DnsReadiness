@@ -8,6 +8,57 @@ public class DiscoveryTests
     private static Record Alias(string owner, string target) => new(owner, DnsRecordType.CNAME, 1, target);
 
     [Theory]
+    [InlineData(DnsRecordType.CNAME, "-leading.test.", false)]
+    [InlineData(DnsRecordType.CNAME, "alias.trailing-.test.", true)]
+    [InlineData(DnsRecordType.NS, "ns.-leading.test.", true)]
+    [InlineData(DnsRecordType.NS, "ns.trailing-.", false)]
+    public async Task RejectsEdgeHyphenBeforeFollowingTarget(DnsRecordType type, string target, bool duringConfirmation)
+    {
+        int discoveries = 0;
+        var f = new Fixture
+        {
+            Respond = q =>
+            {
+                if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner) discoveries++;
+                return q.Type == type && discoveries == (duringConfirmation ? 2 : 1)
+                    ? Fixture.Answers(new Record(q.Name, type, 1, target))
+                    : null;
+            }
+        };
+        var result = await f.Run();
+        Assert.Equal((DnsReadinessOutcome.InvalidDiscovery, DnsReadinessReason.UnsupportedName), (result.Outcome, result.Reason));
+        Assert.Equal(type, f.Requests.Last().Type);
+        Assert.DoesNotContain(f.Requests, q => q.Name == target);
+        Assert.Equal(duringConfirmation ? 1 : 0, result.CompletedRounds);
+        Assert.Equal(0, f.Eligible);
+    }
+
+    [Fact]
+    public async Task InternalHyphensWorkThroughoutDiscoveryAndConfirmation()
+    {
+        const string owner = "_acme-challenge.a--b.test.";
+        const string zone = "xn--bcher-kva.test.";
+        const string target = "_txt-01." + zone;
+        const string ns = "ns-1." + zone;
+        var f = new Fixture
+        {
+            Respond = q => q.Type switch
+            {
+                DnsRecordType.CNAME when q.Name == owner => Fixture.Answers(Alias(owner, target), Alias("other.test.", "-unused.test.")),
+                DnsRecordType.SOA when q.Name == zone => Fixture.Answers(new Record(zone, q.Type, 1, "")),
+                DnsRecordType.NS => Fixture.Answers(new Record(zone, q.Type, 1, ns), new Record(zone, q.Type, 3, "unused-.test.")),
+                _ => null
+            }
+        };
+        var result = await f.Checker().WaitAsync(owner.ToUpperInvariant().TrimEnd('.'), Fixture.Value);
+        Assert.Equal(DnsReadinessOutcome.Ready, result.Outcome);
+        Assert.Equal(new[] { owner, target }, result.CnameChain);
+        Assert.Equal(zone, result.Zone);
+        Assert.Equal(ns, Assert.Single(result.Nameservers).Name);
+        Assert.Contains(f.Requests, q => q.Type == DnsRecordType.TXT && q.Name == target);
+    }
+
+    [Theory]
     [InlineData(0, DnsReadinessOutcome.Ready)]
     [InlineData(8, DnsReadinessOutcome.Ready)]
     [InlineData(9, DnsReadinessOutcome.LimitExceeded)]
