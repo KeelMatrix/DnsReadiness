@@ -104,7 +104,7 @@
         "type": "CentralTransitive",
         "requested": "[0.1.1, 0.1.1]",
         "resolved": "0.1.1",
-        "contentHash": "Wn9Z9Y8TGY58DaNsCXMQeznjK1TrO8A0PbfDthS61RlN8xV6y4/apDE2EQwwF/DFbvey/KjI1J2xVYOFdcDN2Q=="
+        "contentHash": "BykSf6vn80/TIiWQxMhj2GtCXM3N91G+SdmKiS3AQeVBm44zfz/y7YrBRctkJYKk9rQWe5X4p/2DQpwKOrNumA=="
       }
     },
     "net11.0": {
@@ -210,7 +210,7 @@
         "type": "CentralTransitive",
         "requested": "[0.1.1, 0.1.1]",
         "resolved": "0.1.1",
-        "contentHash": "Wn9Z9Y8TGY58DaNsCXMQeznjK1TrO8A0PbfDthS61RlN8xV6y4/apDE2EQwwF/DFbvey/KjI1J2xVYOFdcDN2Q=="
+        "contentHash": "BykSf6vn80/TIiWQxMhj2GtCXM3N91G+SdmKiS3AQeVBm44zfz/y7YrBRctkJYKk9rQWe5X4p/2DQpwKOrNumA=="
       }
     }
   }

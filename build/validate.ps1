@@ -5,13 +5,15 @@ $PSNativeCommandUseErrorActionPreference = $true
 $env:KEELMATRIX_NO_TELEMETRY = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
+$previousCache = $env:NUGET_PACKAGES
+$env:NUGET_PACKAGES = Join-Path $root 'artifacts/restore/packages'
 Push-Location $root
 try {
     . "$PSScriptRoot/check-metadata.ps1"
     Test-RepositoryMetadata $root
     & "$PSScriptRoot/test-metadata.ps1"
     & "$PSScriptRoot/check-ignores.ps1" $root
-    dotnet restore --locked-mode
+    dotnet restore --locked-mode --configfile NuGet.config
     dotnet format --no-restore --verify-no-changes
     dotnet build -c Release --no-restore
     dotnet test -c Release --no-build
@@ -22,4 +24,7 @@ try {
     & "$PSScriptRoot/check-package.ps1" -Feed $feed -WithoutIcon:$WithoutIcon
     & "$PSScriptRoot/smoke.ps1" -Feed $feed -Work "$work/consumer"
     Write-Host "Validated artifacts: $feed"
-} finally { Pop-Location }
+} finally {
+    Pop-Location
+    $env:NUGET_PACKAGES = $previousCache
+}
