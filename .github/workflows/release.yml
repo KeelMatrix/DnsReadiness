@@ -1,0 +1,64 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+env:
+  KEELMATRIX_NO_TELEMETRY: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - shell: pwsh
+        run: |
+          ./build/check-release.ps1 -Tag $env:GITHUB_REF_NAME
+          ./build/validate.ps1
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: packages
+          path: artifacts/validation-*/packages/*.?*pkg
+          if-no-files-found: error
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: dmitriyzen
+      - name: Publish validated package and symbols
+        shell: pwsh
+        env:
+          NUGET_AUTH: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $items = @(Get-ChildItem packages -File -Recurse)
+          if ($items.Count -ne 2) { throw 'Expected one package and one symbol archive.' }
+          $nupkg = @($items | Where-Object Extension -eq '.nupkg')
+          $symbols = @($items | Where-Object Extension -eq '.snupkg')
+          if ($nupkg.Count -ne 1 -or $symbols.Count -ne 1 -or $nupkg[0].BaseName -cne $symbols[0].BaseName) { throw 'Archive pair differs.' }
+          dotnet nuget push $nupkg[0].FullName --api-key $env:NUGET_AUTH --source https://api.nuget.org/v3/index.json
