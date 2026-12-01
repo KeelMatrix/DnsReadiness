@@ -8,5 +8,6 @@ Changes affecting package consumers are recorded here.
 
 - Wait for exact DNS-01 TXT observations from every discovered nameserver and inspect per-route evidence when validation must wait.
 - Read the latest partial discovery alongside the last complete owner and zone. A prohibited address stops further lookups, and an interrupted direct route retains its last attempted transport.
+- See a changed alias even when a zone or nameserver lookup discovers it. The result clears TXT observations from the superseded path.
 - Receive a typed reason for conflicting discovery aliases. Caller cancellation and the overall deadline apply to every terminal result.
 - Caller names and discovered CNAME or nameserver targets accept hyphens only inside a label on every platform.

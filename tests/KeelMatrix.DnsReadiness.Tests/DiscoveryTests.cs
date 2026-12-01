@@ -182,7 +182,56 @@ public class DiscoveryTests
         var result = await f.Run();
         Assert.Equal(outcome, result.Outcome);
         if (links <= 8) Assert.Equal(path, result.CnameChain);
-        else Assert.Equal(DnsReadinessReason.CnameLimit, result.Reason);
+        else
+        {
+            Assert.Equal(DnsReadinessReason.CnameLimit, result.Reason);
+            Assert.Equal(path.Take(9), result.CnameChain);
+            Assert.DoesNotContain(f.Requests, q => q.Name == path[9]);
+        }
+    }
+
+    [Theory]
+    [InlineData(DnsRecordType.SOA, 7, false)]
+    [InlineData(DnsRecordType.NS, 7, false)]
+    [InlineData(DnsRecordType.SOA, 8, false)]
+    [InlineData(DnsRecordType.NS, 8, false)]
+    [InlineData(DnsRecordType.SOA, 8, true)]
+    [InlineData(DnsRecordType.NS, 8, true)]
+    public async Task TailHintStaysBoundedUntilTheCnameWalkConfirmsIt(DnsRecordType phase, int prefixLinks, bool repeated)
+    {
+        var prefix = new[] { Fixture.Owner }.Concat(Enumerable.Range(1, prefixLinks).Select(i => $"c{i}.test.")).ToArray();
+        string tail = prefix.Last(), target = repeated ? prefix[1] : "next.test.";
+        var f = new Fixture();
+        int attempt = 0, hints = 0;
+        f.Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME)
+            {
+                int i = Array.IndexOf(prefix, q.Name);
+                if (i == 0) attempt++;
+                if (i >= 0 && i < prefixLinks) return Fixture.Answers(Alias(q.Name, prefix[i + 1]));
+                if (q.Name == tail && prefixLinks == 8 && attempt == 3) return Fixture.Answers(Alias(tail, target));
+            }
+            if (q.Type == phase && q.Name == tail)
+            {
+                hints++;
+                return Fixture.Answers(Alias(tail, target));
+            }
+            if (q.Type == DnsRecordType.SOA) return Fixture.Answers(new Record(q.Name, q.Type, 1, ""));
+            if (q.Type == DnsRecordType.NS) return Fixture.Answers(new Record(q.Name, q.Type, 1, Fixture.Ns));
+            return null;
+        };
+        var result = await f.Run();
+        Assert.Equal(prefixLinks == 7 ? 4 : 2, hints);
+        Assert.Equal(prefixLinks == 7 ? prefix.Append(target) : prefix, result.CnameChain);
+        Assert.Equal(prefixLinks == 7 ? DnsReadinessReason.DiscoveryUnavailable :
+            repeated ? DnsReadinessReason.CnameCycle : DnsReadinessReason.CnameLimit, result.Reason);
+        Assert.DoesNotContain(f.Requests, q => !q.Recursive || q.Name == "next.test.");
+        if (prefixLinks == 8)
+        {
+            Assert.Equal(3, attempt);
+            Assert.Equal((tail, DnsRecordType.CNAME), (f.Requests.Last().Name, f.Requests.Last().Type));
+        }
     }
 
     [Theory]

@@ -57,6 +57,16 @@ public class DiscoveryAliasTests
         {
             Assert.Equal(DnsReadinessOutcome.TimedOut, result.Outcome);
             Assert.True(selections > 1);
+            // SOA is queried first at the challenge owner. NS is queried at its ancestor zone.
+            Assert.Equal(phase == DnsRecordType.SOA ? new[] { Fixture.Owner, target } : new[] { Fixture.Owner }, result.CnameChain);
+            Assert.Equal(final ? Fixture.Owner : null, result.TargetOwner);
+            Assert.Equal(final ? Fixture.Zone : null, result.Zone);
+            Assert.Equal(final ? 1 : 0, result.CompletedRounds);
+            bool retained = final && phase == DnsRecordType.NS;
+            Assert.Equal(retained, result.ObservationStartedAtUtc.HasValue);
+            Assert.Equal(retained, result.ObservationCompletedAtUtc.HasValue);
+            if (retained) Assert.Equal(DnsAuthorityStatus.Matched, Assert.Single(Assert.Single(result.Nameservers).Endpoints).Status);
+            else Assert.Empty(result.Nameservers);
         }
         else
         {
@@ -66,5 +76,28 @@ public class DiscoveryAliasTests
             Assert.Equal(final ? 1 : 0, f.Requests.Count(q => !q.Recursive));
         }
         Assert.DoesNotContain(f.Requests, q => q.Name is "other.test." or "bad-.test.");
+    }
+
+    [Theory]
+    [InlineData(DnsRecordType.A)]
+    [InlineData(DnsRecordType.AAAA)]
+    public async Task AddressAliasCannotExtendChainEvenWhenMemberIsTheTail(DnsRecordType phase)
+    {
+        const string tail = "both.example.test.";
+        var f = new Fixture
+        {
+            Respond = q => q.Type switch
+            {
+                DnsRecordType.CNAME when q.Name == Fixture.Owner => Fixture.Answers(new Record(q.Name, q.Type, 1, tail)),
+                DnsRecordType.NS => Fixture.Answers(new Record(q.Name, q.Type, 1, tail)),
+                _ when q.Type == phase => Fixture.Answers(new Record(q.Name, DnsRecordType.CNAME, 1, "other.test.")),
+                _ => null
+            }
+        };
+        var result = await f.Run();
+        Assert.Equal(DnsReadinessReason.UnsupportedAlias, result.Reason);
+        Assert.Equal(new[] { Fixture.Owner, tail }, result.CnameChain);
+        Assert.Equal((tail, phase), (f.Requests.Last().Name, f.Requests.Last().Type));
+        Assert.DoesNotContain(f.Requests, q => !q.Recursive || q.Name == "other.test.");
     }
 }

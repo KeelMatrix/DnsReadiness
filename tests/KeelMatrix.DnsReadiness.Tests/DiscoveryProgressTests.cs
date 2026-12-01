@@ -5,12 +5,174 @@ namespace KeelMatrix.DnsReadiness.Tests;
 
 public class DiscoveryProgressTests
 {
+    private const string Seed = "edge.example.test.";
+    private const string Changed = "next.example.test.";
+
+    public static IEnumerable<object[]> TailAliases()
+    {
+        foreach (string stage in new[] { "initial", "retry", "confirmation" })
+            foreach (var phase in new[] { DnsRecordType.CNAME, DnsRecordType.SOA, DnsRecordType.NS })
+            {
+                foreach (bool prefix in new[] { false, true })
+                    foreach (int code in new[] { 0, 3 })
+                        foreach (bool duplicate in new[] { false, true })
+                            foreach (string interruption in new[] { "failure", "deadline" })
+                                yield return new object[] { stage, phase, prefix, code, duplicate, interruption };
+                yield return new object[] { stage, phase, true, 0, false, "late-answer" };
+                yield return new object[] { stage, phase, true, 0, false, "last-millisecond" };
+            }
+    }
+
+    [Theory, MemberData(nameof(TailAliases))]
+    public async Task InterruptedTailAliasKeepsOnlyCurrentEvidence(string stage, DnsRecordType phase,
+        bool prefix, int code, bool duplicate, string interruption)
+    {
+        var f = new Fixture();
+        string tail = prefix ? Seed : Fixture.Owner;
+        bool prior = stage != "initial", delivered = false;
+        int attempt = 0;
+        f.Respond = q =>
+        {
+            if (delivered)
+            {
+                if (interruption == "deadline") f.Advance(TimeSpan.FromSeconds(1) - f.Now);
+                return new Reply { Code = 2 };
+            }
+            if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner)
+            {
+                attempt++;
+                if (prefix) return Fixture.Answers(new Record(q.Name, q.Type, 1, Seed));
+            }
+            if (attempt == (prior ? 2 : 1) && q.Name == tail && q.Type == phase)
+            {
+                delivered = true;
+                if (interruption == "late-answer") f.Advance(TimeSpan.FromSeconds(1) - f.Now);
+                if (interruption == "last-millisecond") f.Advance(TimeSpan.FromMilliseconds(999) - f.Now);
+                var first = new Record(q.Name, DnsRecordType.CNAME, 1, Changed);
+                var copy = new Record(q.Name, DnsRecordType.CNAME, 1, Changed.ToUpperInvariant().TrimEnd('.'));
+                var reply = duplicate ? Fixture.Answers(first, copy) : Fixture.Answers(first);
+                reply.Code = code;
+                return reply;
+            }
+            if (q.Type == DnsRecordType.SOA && q.Name == tail) return Fixture.Answers(new Record(tail, q.Type, 1, ""));
+            if (q.Type == DnsRecordType.NS) return Fixture.Answers(new Record(tail, q.Type, 1, Fixture.Ns));
+            if (q.Type == DnsRecordType.TXT && stage == "retry") return Fixture.Answers();
+            return null;
+        };
+
+        var options = f.Options();
+        options.QueryTimeout = options.Timeout;
+        var result = await f.Checker(options).WaitAsync(Fixture.Owner, Fixture.Value);
+        bool accepted = interruption != "late-answer";
+        var chain = new List<string> { Fixture.Owner };
+        if (prefix) chain.Add(Seed);
+        if (accepted) chain.Add(Changed);
+        Assert.True(delivered);
+        Assert.Equal((DnsReadinessOutcome.TimedOut, DnsReadinessReason.DiscoveryUnavailable), (result.Outcome, result.Reason));
+        Assert.Equal(Fixture.Owner, result.OriginalOwner);
+        Assert.Equal((prior ? tail : null, prior ? tail : null), (result.TargetOwner, result.Zone));
+        Assert.Equal(chain, result.CnameChain);
+        Assert.Equal(prior ? 1 : 0, f.Requests.Count(q => !q.Recursive));
+        Assert.Equal((prior ? 1 : 0, f.Requests.Count, 0), (result.CompletedRounds, result.LogicalQueries, result.TopologyRestarts));
+        Assert.Equal(DateTimeOffset.UnixEpoch, result.StartedAtUtc);
+        Assert.Equal(TimeSpan.FromSeconds(1), result.Elapsed);
+        Assert.Equal(result.StartedAtUtc + result.Elapsed, result.CompletedAtUtc);
+        if (!accepted && prior)
+        {
+            var ns = Assert.Single(result.Nameservers);
+            var endpoint = Assert.Single(ns.Endpoints);
+            Assert.Equal((Fixture.Ns, stage == "retry" ? DnsAuthorityStatus.MissingValue : DnsAuthorityStatus.Matched), (ns.Name, ns.Status));
+            Assert.Equal(("8.8.8.8", ns.Status), (endpoint.Address, endpoint.Status));
+            Assert.Equal(result.StartedAtUtc, result.ObservationStartedAtUtc);
+            Assert.Equal(result.StartedAtUtc, result.ObservationCompletedAtUtc);
+        }
+        else
+        {
+            Assert.Empty(result.Nameservers);
+            Assert.Null(result.ObservationStartedAtUtc);
+            Assert.Null(result.ObservationCompletedAtUtc);
+        }
+    }
+
+    [Theory]
+    [InlineData(DnsRecordType.CNAME, 1)]
+    [InlineData(DnsRecordType.SOA, 0)]
+    [InlineData(DnsRecordType.NS, 0)]
+    public async Task ChangedConfirmationRequiresFreshTxtRound(DnsRecordType phase, int restarts)
+    {
+        var f = new Fixture();
+        int discovery = 0;
+        bool changed = false;
+        DateTimeOffset? freshStart = null, freshEnd = null;
+        f.Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner) discovery++;
+            if (discovery == 2 && q.Type == phase && q.Name == Fixture.Owner) changed = true;
+            if (changed && q.Name == Fixture.Owner && (q.Type == phase || q.Type == DnsRecordType.CNAME))
+                return Fixture.Answers(new Record(q.Name, DnsRecordType.CNAME, 1, Changed));
+            if (q.Type is DnsRecordType.SOA or DnsRecordType.NS)
+                return Fixture.Answers(new Record(q.Name, q.Type, 1, q.Type == DnsRecordType.NS ? Fixture.Ns : ""));
+            if (q.Type == DnsRecordType.TXT)
+            {
+                if (q.Name == Changed) freshStart = f.UtcNow;
+                f.Advance(TimeSpan.FromMilliseconds(10));
+                if (q.Name == Changed) freshEnd = f.UtcNow;
+            }
+            return null;
+        };
+        var result = await f.Run();
+        Assert.Equal((DnsReadinessOutcome.Ready, Changed, Changed), (result.Outcome, result.TargetOwner, result.Zone));
+        Assert.Equal(new[] { Fixture.Owner, Changed }, result.CnameChain);
+        Assert.Equal(new[] { Fixture.Owner, Changed }, f.Requests.Where(q => !q.Recursive).Select(q => q.Name));
+        Assert.NotNull(freshStart);
+        Assert.Equal((freshStart, freshEnd), (result.ObservationStartedAtUtc, result.ObservationCompletedAtUtc));
+        var ns = Assert.Single(result.Nameservers);
+        var endpoint = Assert.Single(ns.Endpoints);
+        Assert.Equal((Fixture.Ns, DnsAuthorityStatus.Matched), (ns.Name, ns.Status));
+        Assert.Equal(("8.8.8.8", ns.Status, freshEnd), (endpoint.Address, endpoint.Status, endpoint.ObservedAtUtc));
+        Assert.Equal((2, f.Requests.Count, restarts), (result.CompletedRounds, result.LogicalQueries, result.TopologyRestarts));
+        Assert.Equal(DnsRecordType.AAAA, f.Requests.Last().Type);
+    }
+
     public static IEnumerable<object[]> Interruptions()
     {
         foreach (string generation in new[] { "initial", "retry", "confirmation" })
             foreach (string progress in new[] { "none", "link", "membership", "member-only" })
                 foreach (bool silent in new[] { false, true })
                     yield return new object[] { generation, progress, silent };
+    }
+
+    [Theory]
+    [InlineData(DnsRecordType.SOA, false)]
+    [InlineData(DnsRecordType.NS, false)]
+    [InlineData(DnsRecordType.SOA, true)]
+    [InlineData(DnsRecordType.NS, true)]
+    public async Task PartialHintReplacesAMatchedPathOnlyWhenItDiverges(DnsRecordType phase, bool diverges)
+    {
+        const string other = "other.example.test.";
+        var f = new Fixture();
+        int attempt = 0;
+        f.Respond = q =>
+        {
+            if (q.Type == DnsRecordType.CNAME && q.Name == Fixture.Owner) attempt++;
+            if (attempt > 2) return new Reply { Code = 2 };
+            if (attempt == 1 && q.Type == DnsRecordType.CNAME && q.Name != Changed)
+                return Fixture.Answers(new Record(q.Name, q.Type, 1, q.Name == Fixture.Owner ? Seed : Changed));
+            if (attempt == 2 && q.Type == phase)
+                return Fixture.Answers(new Record(q.Name, DnsRecordType.CNAME, 1, diverges ? other : Seed));
+            if (q.Type is DnsRecordType.SOA or DnsRecordType.NS)
+                return Fixture.Answers(new Record(q.Name, q.Type, 1, q.Type == DnsRecordType.NS ? Fixture.Ns : ""));
+            return null;
+        };
+        var result = await f.Run();
+        Assert.Equal((DnsReadinessReason.DiscoveryUnavailable, Changed, Changed), (result.Reason, result.TargetOwner, result.Zone));
+        Assert.Equal(diverges ? new[] { Fixture.Owner, other } : new[] { Fixture.Owner, Seed, Changed }, result.CnameChain);
+        Assert.Equal((1, f.Requests.Count, 0), (result.CompletedRounds, result.LogicalQueries, result.TopologyRestarts));
+        Assert.Single(f.Requests, q => !q.Recursive);
+        Assert.Equal(!diverges, result.ObservationStartedAtUtc.HasValue);
+        Assert.Equal(!diverges, result.ObservationCompletedAtUtc.HasValue);
+        if (diverges) Assert.Empty(result.Nameservers);
+        else Assert.Equal(DnsAuthorityStatus.Matched, Assert.Single(Assert.Single(result.Nameservers).Endpoints).Status);
     }
 
     [Theory, MemberData(nameof(Interruptions))]

@@ -34,12 +34,9 @@ internal sealed partial class Operation
         string name = owner;
         while (true)
         {
-            var (reply, target) = await Bootstrap(name, DnsRecordType.CNAME).ConfigureAwait(false);
+            var (reply, target) = await Bootstrap(view, name, DnsRecordType.CNAME).ConfigureAwait(false);
             if (reply == null) return false;
             if (target == null) break;
-            if (view.Chain.Contains(target)) throw Invalid(DnsReadinessReason.CnameCycle);
-            if (view.Chain.Count == 9) throw Limit(DnsReadinessReason.CnameLimit);
-            view.Chain.Add(target);
             name = target;
         }
 
@@ -47,7 +44,7 @@ internal sealed partial class Operation
         string zone = name;
         while (true)
         {
-            var (reply, _) = await Bootstrap(zone, DnsRecordType.SOA).ConfigureAwait(false);
+            var (reply, _) = await Bootstrap(view, zone, DnsRecordType.SOA).ConfigureAwait(false);
             if (reply == null) return false;
             if (reply.Code == 0 && reply.Answers.Any(a => a.Is(zone, DnsRecordType.SOA))) break;
             if (zone == ".") return false;
@@ -55,7 +52,7 @@ internal sealed partial class Operation
             if (zone.Length == 0) zone = ".";
         }
         view.Zone = zone == "." ? zone : SupportedName(zone);
-        var (ns, _) = await Bootstrap(zone, DnsRecordType.NS).ConfigureAwait(false);
+        var (ns, _) = await Bootstrap(view, zone, DnsRecordType.NS).ConfigureAwait(false);
         if (ns == null || ns.Code != 0) return false;
         var names = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var record in ns.Answers.Where(a => a.Is(zone, DnsRecordType.NS)))
@@ -72,7 +69,7 @@ internal sealed partial class Operation
             bool resolved = true;
             foreach (var type in AddressTypes)
             {
-                var (reply, _) = await Bootstrap(server.Name, type).ConfigureAwait(false);
+                var (reply, _) = await Bootstrap(view, server.Name, type).ConfigureAwait(false);
                 if (reply?.Code != 0) { resolved = false; continue; }
                 foreach (var record in reply.Answers.Where(a => a.Is(server.Name, type)))
                 {
@@ -94,7 +91,7 @@ internal sealed partial class Operation
 
     private static readonly DnsRecordType[] AddressTypes = { DnsRecordType.A, DnsRecordType.AAAA };
 
-    private async Task<(Reply? Response, string? Alias)> Bootstrap(string name, DnsRecordType type)
+    private async Task<(Reply? Response, string? Alias)> Bootstrap(View view, string name, DnsRecordType type)
     {
         var exchange = await Query(settings.Bootstrap, name, type, true).ConfigureAwait(false);
         CheckTime();
@@ -109,12 +106,28 @@ internal sealed partial class Operation
             conflict |= target != null && target != next;
             target = next;
         }
-        if (target != null && type is DnsRecordType.A or DnsRecordType.AAAA)
+        if (target == null) return (reply, null);
+        if (type is DnsRecordType.A or DnsRecordType.AAAA)
             throw Invalid(DnsReadinessReason.UnsupportedAlias);
         if (conflict) throw Invalid(DnsReadinessReason.ConflictingCname);
-        // A single alias during the zone walk or membership lookup requires a fresh discovery.
-        if (target != null && type != DnsRecordType.CNAME) return default;
-        return (reply, target);
+        if (name != view.Chain[view.Chain.Count - 1]) return default;
+
+        // An alias at the tail supersedes any provisional end-of-chain or zone.
+        view.Target = null;
+        view.Zone = null;
+        if (view.Chain.Contains(target))
+        {
+            if (type == DnsRecordType.CNAME) throw Invalid(DnsReadinessReason.CnameCycle);
+            return default;
+        }
+        if (view.Chain.Count == 9)
+        {
+            if (type == DnsRecordType.CNAME) throw Limit(DnsReadinessReason.CnameLimit);
+            return default;
+        }
+        view.Chain.Add(target);
+        // The CNAME walk follows immediately. A zone or membership lookup retries from the owner.
+        return type == DnsRecordType.CNAME ? (reply, target) : default;
     }
 
     private string SupportedName(string value, bool nameserver = false) =>

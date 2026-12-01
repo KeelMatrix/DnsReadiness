@@ -109,6 +109,27 @@ public class WireTests
     }
 
     [Theory]
+    [InlineData(7, true)]  // Answer
+    [InlineData(9, false)] // Authority
+    [InlineData(11, false)] // Additional
+    public async Task OnlyAnswerSectionSuppliesAliasEvidence(int countByte, bool inAnswer)
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var exchange = Wire.SendAsync((IPEndPoint)udp.Client.LocalEndPoint!, Fixture.Owner,
+            DnsRecordType.SOA, true, DnsTransport.Udp, 2000, guard.Token);
+        var request = await udp.ReceiveAsync(guard.Token);
+        byte[] packet = Response(request.Buffer, new byte[] { 1, (byte)'a', 0 }, (int)DnsRecordType.CNAME);
+        packet[7] = 0;
+        packet[countByte] = 1;
+        await udp.SendAsync(packet, request.RemoteEndPoint, guard.Token);
+        var reply = await exchange;
+        Assert.Equal(1, reply.Count);
+        if (inAnswer) Assert.True(Assert.Single(reply.Answers).Is(Fixture.Owner, DnsRecordType.CNAME));
+        else Assert.Empty(reply.Answers);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CallerCancellationClosesStalledTcpConnection(bool body)

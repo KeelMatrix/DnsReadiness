@@ -55,10 +55,10 @@ public sealed class DnsReadinessResult
     /// <summary>Zone of the last complete discovery. Null until a complete view is available.</summary>
     public string? Zone { get; }
 
-    /// <summary>Latest discovered CNAME path, beginning with the original owner. A partial path can supersede the last complete one.</summary>
+    /// <summary>Latest discovered CNAME path, beginning with the original owner. A CNAME, SOA or zone-apex NS answer can extend the path before discovery completes.</summary>
     public IReadOnlyList<string> CnameChain { get; }
 
-    /// <summary>Latest bounded nameserver evidence.</summary>
+    /// <summary>Latest bounded nameserver evidence. Empty when discovery has learned a changed alias but has yet to discover nameservers for that path.</summary>
     public IReadOnlyList<DnsAuthorityObservation> Nameservers { get; }
 
     /// <summary>UTC time the wait began.</summary>
@@ -76,12 +76,12 @@ public sealed class DnsReadinessResult
     /// <summary>Total monotonic duration.</summary>
     public TimeSpan Elapsed { get; }
 
-    /// <summary>Number of completed direct observation rounds.</summary>
+    /// <summary>Total completed direct observation rounds, including rounds for superseded views.</summary>
     public int CompletedRounds { get; }
 
     /// <summary>Number of admitted DNS queries including final discovery.</summary>
     public int LogicalQueries { get; }
 
-    /// <summary>Number of accepted topology-change restarts.</summary>
+    /// <summary>Number of restarts caused by a complete confirmation that changed the discovery view.</summary>
     public int TopologyRestarts { get; }
 }
