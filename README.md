@@ -72,7 +72,7 @@ After a complete Ready operation, shared KeelMatrix telemetry may store local id
 
 ## Compatibility and examples
 
-The NuGet package contains `net8.0` and `netstandard2.0` assemblies. GitHub Actions tested each assembly on .NET 10 and .NET 11 on Windows Server 2025 (x64), Ubuntu 26.04 (x64) and native macOS 15 (arm64). On each host, the test suite exercised UDP queries, TCP fallback and cancellation. [Validation runs](https://github.com/KeelMatrix/DnsReadiness/actions/workflows/validate.yml)
+The NuGet package contains `net8.0` and `netstandard2.0` assemblies. The GitHub Actions matrix tests each assembly on .NET 10 and .NET 11 on Windows Server 2025 (x64), Ubuntu 26.04 (x64) and native macOS 26 (arm64). On each host, the test suite exercises UDP queries, TCP fallback and cancellation. [Validation runs](https://github.com/KeelMatrix/DnsReadiness/actions/workflows/validate.yml)
 
 The Observe sample consumes the package and prints the outcome, reason and per-server status. [Observe sample](https://github.com/KeelMatrix/DnsReadiness/tree/main/samples/Observe)
 
