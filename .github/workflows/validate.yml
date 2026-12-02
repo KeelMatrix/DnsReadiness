@@ -1,5 +1,9 @@
 name: Validate
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,5 +26,45 @@ jobs:
             10.0.x
             11.0.x
       - name: Verify libraries, consumers and packages
+        id: validate
         shell: pwsh
-        run: ./build/validate.ps1 -WithoutIcon:(!(Test-Path ./icon.png))
+        run: ./build/validate.ps1
+      - name: Trace the maximum-sized DNS frame
+        if: runner.os == 'Linux'
+        env:
+          DNSREADINESS_ALLOCATION_TRACE: '1'
+        run: >-
+          dotnet test -c Release --no-build
+          --filter FullyQualifiedName~TcpReadsOneMaximumFrameAndClosesWithAnotherFrameAvailable
+          --logger "console;verbosity=detailed"
+          -- RunConfiguration.TreatNoTestsAsError=true
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.13'
+      - name: Prepare loopback DNS and Pebble
+        if: runner.os == 'Linux'
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install acme==5.10.0 dnslib==0.9.26
+          curl --fail --silent --show-error --location --output pebble.tar.gz \
+            https://github.com/letsencrypt/pebble/releases/download/v2.10.3/pebble-linux-amd64.tar.gz
+          echo '7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2  pebble.tar.gz' | sha256sum --check
+          tar -xzf pebble.tar.gz pebble-linux-amd64/linux/amd64/pebble
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=53
+      - name: Exercise installed package DNS routes
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CONSUMER: ${{ steps.validate.outputs.consumer }}
+        run: python tests/staging/packed_dns.py "$CONSUMER"
+      - name: Validate a local DNS-01 challenge
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CONSUMER: ${{ steps.validate.outputs.consumer }}
+        run: |
+          out="$CONSUMER/net10.0/bin/Release/net10.0"
+          python tests/staging/pebble_flow.py "$RUNNER_TEMP/pebble-linux-amd64/linux/amd64/pebble" \
+            "$out/Consumer.dll" "$out/host.net10.runtimeconfig.json"

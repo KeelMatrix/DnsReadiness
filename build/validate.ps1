@@ -17,13 +17,16 @@ try {
     dotnet restore --locked-mode --configfile NuGet.config
     dotnet format --no-restore --verify-no-changes
     dotnet build -c Release --no-restore
-    dotnet test -c Release --no-build
+    dotnet test -c Release --no-build -- RunConfiguration.TreatNoTestsAsError=true
     $work = Join-Path $root ("artifacts/validation-" + [Guid]::NewGuid().ToString('N'))
     $feed = Join-Path $work 'packages'
     [string[]]$options = if ($WithoutIcon) { @('-p:PackageIcon=') } else { @() }
     dotnet pack src/KeelMatrix.DnsReadiness -c Release --no-build -o $feed @options
     & "$PSScriptRoot/check-package.ps1" -Feed $feed -WithoutIcon:$WithoutIcon
     & "$PSScriptRoot/smoke.ps1" -Feed $feed -Work "$work/consumer"
+    if ($env:GITHUB_OUTPUT) {
+        "consumer=$work/consumer" >> $env:GITHUB_OUTPUT
+    }
     Write-Host "Validated artifacts: $feed"
 } finally {
     Pop-Location

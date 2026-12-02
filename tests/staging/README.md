@@ -1,5 +1,7 @@
 # Local ACME staging test
 
+The Ubuntu Validate job runs both fixtures against the consumers built from its own package. Use the commands below to run the same checks locally.
+
 For the package socket regressions, install `dnslib==0.9.26` in a Python 3 environment and run the following command with loopback UDP port 53 available on 127.0.0.1, 127.0.0.2 and 127.0.0.3. Use the `consumer` directory next to the validated feed.
 
 ```sh
