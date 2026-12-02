@@ -11,3 +11,4 @@ Changes affecting package consumers are recorded here.
 - See a changed alias even when a zone or nameserver lookup discovers it. The result clears TXT observations from the superseded path.
 - Receive a typed reason for conflicting discovery aliases. Caller cancellation and the overall deadline apply to every terminal result.
 - Caller names and discovered CNAME or nameserver targets accept hyphens only inside a label on every platform.
+- Use the `net8.0` or `netstandard2.0` assembly on the [tested .NET hosts](README.md#compatibility-and-examples).

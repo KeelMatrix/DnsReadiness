@@ -49,4 +49,4 @@ Direct TXT queries use port 53. A prohibited address stops discovery before the 
 
 After Ready, optional telemetry may store local identity and queue events for outbound delivery. It receives no DNS names, addresses or TXT values. Delivery failures leave the DNS result intact. Set `KEELMATRIX_NO_TELEMETRY=1` before starting your app to opt out. [Privacy and the shared client](https://github.com/KeelMatrix/DnsReadiness/blob/main/PRIVACY.md)
 
-The library ships `net8.0` and `netstandard2.0` assets. See the repository for host qualification and the package-backed Observe sample. [Compatibility and examples](https://github.com/KeelMatrix/DnsReadiness#compatibility-and-examples)
+Both packaged assemblies (`net8.0` and `netstandard2.0`) were tested on .NET 10 and .NET 11 on Windows x64, Linux x64 and macOS arm64. [Tested hosts and examples](https://github.com/KeelMatrix/DnsReadiness#compatibility-and-examples)

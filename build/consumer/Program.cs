@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
@@ -98,7 +99,8 @@ internal static class Program
             route.Transport.HasValue || route.ObservedAtUtc.HasValue)
             throw new InvalidOperationException("A denied A answer must stop discovery and retain the unattempted route.");
 
-        Console.WriteLine($"{asset} {version} passed caller, discovery, denied-address and incomplete-view checks.");
+        Console.WriteLine($"{asset} {version} passed caller, discovery, denied-address and incomplete-view checks " +
+            $"on {RuntimeInformation.FrameworkDescription} ({RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}).");
         return 0;
     }
 
