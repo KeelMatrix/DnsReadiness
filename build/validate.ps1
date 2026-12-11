@@ -23,8 +23,11 @@ try {
     [string[]]$options = if ($WithoutIcon) { @('-p:PackageIcon=') } else { @() }
     dotnet pack src/KeelMatrix.DnsReadiness -c Release --no-build -o $feed @options
     & "$PSScriptRoot/check-package.ps1" -Feed $feed -WithoutIcon:$WithoutIcon
+    $package = (Get-ChildItem -LiteralPath $feed -Filter '*.nupkg' -File).FullName
+    & "$PSScriptRoot/test-release-readmes.ps1" -Package $package -Work "$work/release-fixtures"
     & "$PSScriptRoot/smoke.ps1" -Feed $feed -Work "$work/consumer"
     if ($env:GITHUB_OUTPUT) {
+        "package=$package" >> $env:GITHUB_OUTPUT
         "consumer=$work/consumer" >> $env:GITHUB_OUTPUT
     }
     Write-Host "Validated artifacts: $feed"

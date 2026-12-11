@@ -1,8 +1,16 @@
 # KeelMatrix.DnsReadiness
 
+![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)
+
 Check whether expected DNS-01 TXT values are visible at every discovered authoritative nameserver, with bounded waiting and per-server evidence.
 
-## Install
+> [!IMPORTANT]
+> This project is currently under active development and has not yet
+> been released. The NuGet package is not available at this time.
+> Installation instructions are provided in anticipation of the first
+> public release.
+
+## Installation (Coming Soon)
 
 Install version 0.1.0 using `dotnet add package KeelMatrix.DnsReadiness --version 0.1.0`.
 

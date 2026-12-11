@@ -22,10 +22,15 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - shell: pwsh
-        run: |
-          ./build/check-release.ps1 -Tag $env:GITHUB_REF_NAME
-          ./build/validate.ps1
+      - name: Build and validate the release archives
+        id: validate
+        shell: pwsh
+        run: ./build/validate.ps1
+      - name: Check the tagged documents and packed README
+        shell: pwsh
+        env:
+          PACKAGE: ${{ steps.validate.outputs.package }}
+        run: ./build/check-release.ps1 -Tag $env:GITHUB_REF_NAME -Package $env:PACKAGE
       - uses: NuGet/login@v1
         id: login
         with:
@@ -34,12 +39,14 @@ jobs:
         shell: pwsh
         env:
           NUGET_AUTH: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PACKAGE: ${{ steps.validate.outputs.package }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          $items = @(Get-ChildItem artifacts/validation-*/packages/* -File)
+          $items = @(Get-ChildItem -LiteralPath (Split-Path -Parent $env:PACKAGE) -File)
           if ($items.Count -ne 2) { throw 'Expected one package and one symbol archive.' }
           $nupkg = @($items | Where-Object Extension -eq '.nupkg')
           $symbols = @($items | Where-Object Extension -eq '.snupkg')
           if ($nupkg.Count -ne 1 -or $symbols.Count -ne 1 -or $nupkg[0].BaseName -cne $symbols[0].BaseName) { throw 'Archive pair differs.' }
-          dotnet nuget push $nupkg[0].FullName --api-key $env:NUGET_AUTH --source https://api.nuget.org/v3/index.json
+          if ($nupkg[0].FullName -cne $env:PACKAGE) { throw 'Release package path differs from the validated archive.' }
+          dotnet nuget push $env:PACKAGE --api-key $env:NUGET_AUTH --source https://api.nuget.org/v3/index.json
