@@ -38,7 +38,9 @@ foreach ($name in $expected) {
         if ((@($groups.targetFramework | Sort-Object) -join ',') -cne '.NETStandard2.0,net8.0') { throw 'Missing dependency group.' }
         foreach ($group in $groups) {
             $deps = @($group.dependency | ForEach-Object { "$($_.id)=$($_.version)" } | Sort-Object)
-            if (($deps -join ',') -cne 'DnsClientX=[2.3.1],KeelMatrix.Telemetry=[0.1.1]') { throw "Incorrect runtime dependencies: $deps" }
+            $expectedDeps = @('DnsClientX=[2.3.1]', 'KeelMatrix.Telemetry=[0.1.1]')
+            if ($group.targetFramework -ceq '.NETStandard2.0') { $expectedDeps += 'System.Text.Json=10.0.16' }
+            if (($deps -join ',') -cne ($expectedDeps -join ',')) { throw "Incorrect runtime dependencies for $($group.targetFramework): $deps" }
         }
         if (!$symbols) {
             if ($metadata.authors -cne 'KeelMatrix' -or $metadata.license.InnerText -cne 'MIT') { throw 'Incorrect package author or license.' }

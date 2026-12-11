@@ -26,6 +26,7 @@
     <PackageReference Include="DnsClientX" />
     <PackageReference Include="KeelMatrix.Telemetry" />
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+    <PackageReference Include="System.Text.Json" Condition="'$(TargetFramework)' == 'netstandard2.0'" />
     <InternalsVisibleTo Include="KeelMatrix.DnsReadiness.Tests" />
     <None Include="../../icon.png" Pack="true" PackagePath="/" Link="icon.png" Condition="'$(PackageIcon)' != ''" />
     <None Remove="README.md" />
